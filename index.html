@@ -253,8 +253,8 @@
             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
             </svg>
-            녹음 파일 직접 업로드 (.mp3, .wav, .m4a, .webm)
-            <input type="file" accept="audio/*" class="hidden" onchange="handleAudioFileUpload(event)" />
+            녹음 파일 직접 업로드 (.mp3, .wav, .m4a, .webm, .caf)
+            <input type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.caf,.aac,.ogg,.flac,.mp4" class="hidden" onchange="handleAudioFileUpload(event)" />
           </label>
         </div>
       </div>
@@ -1157,9 +1157,25 @@
     }
 
     async function handleAudioFileUpload(event) {
-      const file = event.target.files[0];
+      const file = event.target.files && event.target.files[0];
       if (!file) return;
       event.target.value = '';
+
+      if (file.size === 0) {
+        showToast('파일 크기가 0바이트입니다. iCloud Drive 파일이라면 먼저 기기에 내려받은 뒤 다시 선택해 주세요.', 'error');
+        return;
+      }
+
+      try {
+        // 아이패드 Safari에서 미다운로드/권한 오류를 조기 감지하기 위해 첫 64바이트 읽기 테스트
+        await file.slice(0, Math.min(64, file.size)).arrayBuffer();
+      } catch (readErr) {
+        console.error('파일 읽기 테스트 실패:', readErr);
+        const detail = readErr?.name || readErr?.message || '알 수 없는 오류';
+        showToast(`파일을 읽을 수 없습니다 (${detail}). iCloud에서 "지금 다운로드" 후 다시 시도해 주세요.`, 'error');
+        return;
+      }
+
       setLastRecordedAudio(file, file.name);
       await analyzeAudioBlob(file);
     }
@@ -1241,7 +1257,14 @@
         }
       } catch (e) {
         console.error(e);
-        showToast(`오디오 분석 실패: ${e.message || 'API 키와 네트워크를 확인해 주세요.'}`, 'error');
+        const rawMsg = String(e?.message || '');
+        if (e?.name === 'NotReadableError' || rawMsg.includes('read')) {
+          showToast('오디오 파일을 읽는 중 오류가 발생했습니다. iPad 파일 앱에서 로컬에 내려받은 뒤 다시 업로드해 주세요.', 'error');
+        } else if (rawMsg.includes('Failed to fetch') || rawMsg.includes('Load failed')) {
+          showToast('업로드 연결에 실패했습니다. HTTPS 네트워크 상태와 Gemini API 키 설정을 확인해 주세요.', 'error');
+        } else {
+          showToast(`오디오 분석 실패: ${rawMsg || 'API 키와 네트워크를 확인해 주세요.'}`, 'error');
+        }
       } finally {
         if (uploadedFileName) {
           deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
@@ -1397,6 +1420,8 @@
       if (name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
       if (name.endsWith('.ogg')) return 'audio/ogg';
       if (name.endsWith('.flac')) return 'audio/flac';
+      if (name.endsWith('.aac')) return 'audio/aac';
+      if (name.endsWith('.caf')) return 'audio/x-caf';
       return 'audio/webm';
     }
 
