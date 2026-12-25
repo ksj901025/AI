@@ -1,0 +1,2366 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>순천시의회 AI 실시간 회의록 분석기</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            navy: {
+              800: '#1e3a5f',
+              900: '#132944',
+              950: '#0b1a2d'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <!-- SheetJS (Excel 내보내기) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+      70% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+    }
+    .recording-pulse { animation: pulse-ring 1.5s infinite; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* 다크모드 전역 스타일 */
+    html.dark body { background-color: #0f172a; color: #e2e8f0; }
+    html.dark .bg-white { background-color: #1e293b !important; }
+    html.dark .bg-slate-50, html.dark .bg-slate-50\/80 { background-color: #0f172a !important; }
+    html.dark .bg-slate-100 { background-color: #1e293b !important; }
+    html.dark .bg-slate-200 { background-color: #334155 !important; }
+    html.dark .bg-blue-50, html.dark .bg-blue-50\/70 { background-color: #172554 !important; }
+    html.dark .border-slate-200, html.dark .border-slate-300, html.dark .border-blue-100, html.dark .border-emerald-100, html.dark .border-blue-200\/80, html.dark .border-blue-200\/60 { border-color: #334155 !important; }
+    html.dark .text-slate-800, html.dark .text-slate-700 { color: #f1f5f9 !important; }
+    html.dark .text-slate-600, html.dark .text-slate-500 { color: #cbd5e1 !important; }
+    html.dark .text-slate-400 { color: #94a3b8 !important; }
+    html.dark .text-navy-900 { color: #93c5fd !important; }
+    html.dark input, html.dark select, html.dark textarea {
+      background-color: #0f172a !important;
+      color: #f1f5f9 !important;
+      border-color: #475569 !important;
+    }
+    html.dark ::-webkit-scrollbar-track { background: #1e293b; }
+    html.dark ::-webkit-scrollbar-thumb { background: #475569; }
+    html.dark ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
+
+  <!-- 상단 헤더 -->
+  <header class="bg-navy-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-inner shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">순천시의회 AI 실시간 회의록 분석기</h1>
+          <p class="text-[11px] text-blue-200">순천시의회 · 자체 인터넷방송 탭 오디오 공유 & Gemini 연동</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="darkModeBtn" onclick="toggleDarkMode()" title="다크모드 전환"
+          class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg id="darkModeIconMoon" class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+          </svg>
+          <svg id="darkModeIconSun" class="w-4 h-4 text-yellow-300 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+          </svg>
+          <span id="darkModeLabel">다크모드</span>
+        </button>
+
+        <button onclick="openArchiveModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+          </svg>
+          아카이브
+          <span id="archiveCountBadge" class="ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-white/25 font-extrabold">0</span>
+        </button>
+
+        <button onclick="openRosterModal()" class="px-3 py-2 rounded-xl bg-navy-800 hover:bg-blue-800 border border-blue-400/30 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-blue-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+          </svg>
+          의원·부서 관리
+        </button>
+
+        <button onclick="openApiKeyModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
+          </svg>
+          Gemini API 설정
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 레이아웃 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- 좌측 제어 패널 -->
+    <section class="lg:col-span-4 space-y-4">
+
+      <!-- 1단계: 순천시의회 자체 인터넷방송 URL -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-navy-900 flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full bg-navy-900 text-white text-[11px] flex items-center justify-center">1</span>
+            순천시의회 생방송 열기
+          </span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200">자체 인터넷방송</span>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="liveUrlInput" type="url" value="https://www.sccouncil.go.kr/kr/cast/live.do"
+            placeholder="https://www.sccouncil.go.kr/kr/cast/live.do"
+            class="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700" />
+          <button onclick="openLivePage()" class="px-3 py-2 rounded-xl bg-navy-800 hover:bg-navy-900 text-white text-xs font-bold whitespace-nowrap transition shadow-sm">
+            새 창 열기
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500 leading-relaxed">
+          Chrome / Edge 브라우저에서 생방송 탭을 연 뒤, 아래 <b>2단계</b>에서 해당 탭의 <b>오디오를 공유</b>해 주세요.
+        </p>
+      </div>
+
+      <!-- 2단계: 탭 오디오 공유 & 실시간 캡처 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-navy-900 flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full bg-navy-900 text-white text-[11px] flex items-center justify-center">2</span>
+            탭 오디오 공유 & AI 분석
+          </span>
+        </div>
+
+        <div>
+          <label for="quickModelSelect" class="block text-[11px] font-semibold text-slate-600 mb-1">AI 분석 모델</label>
+          <select id="quickModelSelect" onchange="handleQuickModelChange(this.value)"
+            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium">
+            <option value="auto">자동 모드 (권장 · gemini-3-flash-preview)</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview (고속·멀티모달)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (정밀 분석)</option>
+          </select>
+        </div>
+
+        <!-- 자동 감지 모드 설정 -->
+        <div class="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3 space-y-2">
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-xs font-bold text-navy-900">오디오 자동 시작·종료 감지</span>
+            <input id="autoDetectToggle" type="checkbox" checked class="w-4 h-4 accent-blue-600 rounded" />
+          </label>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-600">무음 지속 시 자동 종료·분석</span>
+            <select id="silenceTimeoutSelect" class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="30" selected>30초</option>
+              <option value="60">1분</option>
+              <option value="120">2분</option>
+              <option value="180">3분</option>
+              <option value="300">5분</option>
+            </select>
+          </div>
+          <label class="flex items-center justify-between cursor-pointer pt-1 border-t border-blue-200/60">
+            <span class="text-[11px] text-slate-600">분석 완료 후 아카이브 자동 저장</span>
+            <input id="autoArchiveToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-amber-500 rounded" />
+          </label>
+          <div class="pt-1.5 border-t border-blue-200/60 space-y-1.5">
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="text-xs font-bold text-indigo-800">실시간 청크 분석 모드</span>
+              <input id="realtimeChunkToggle" type="checkbox" class="w-4 h-4 accent-indigo-600 rounded" />
+            </label>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-slate-600">분석 주기 (실시간 누적)</span>
+              <select id="chunkIntervalSelect" class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="30">30초마다</option>
+                <option value="60" selected>1분마다</option>
+                <option value="120">2분마다</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 상태 표시 & 실시간 음량 게이지 -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 p-4 text-center">
+          <div id="recordingIndicator" class="w-12 h-12 rounded-full bg-slate-200 text-slate-600 mx-auto flex items-center justify-center mb-2 transition">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+            </svg>
+          </div>
+          <p id="recordingStatusText" class="text-xs font-bold text-slate-700">대기 중</p>
+          <p id="recordingTimer" class="text-2xl font-mono font-extrabold text-navy-900 mt-1">00:00</p>
+          <div class="mt-3">
+            <div class="flex items-center justify-between text-[10px] text-slate-500 mb-1">
+              <span>실시간 음량</span>
+              <span id="silenceCountdownText" class="font-mono text-amber-700 font-semibold"></span>
+            </div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div id="audioLevelBar" class="h-full w-0 bg-emerald-500 transition-all duration-100 rounded-full"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <button id="btnStartTab" onclick="startTabAudioCapture()" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+            </svg>
+            의회 생방송 탭 오디오 공유 시작
+          </button>
+
+          <button id="btnStartMic" onclick="startMicAudioCapture()" class="w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 transition shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+            </svg>
+            마이크 직접 녹음 시작 (아이패드·현장용)
+          </button>
+
+          <button id="btnStopMic" onclick="stopRecordingAndAnalyze()" disabled class="w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 7.5A2.25 2.25 0 017.5 5.25h9a2.25 2.25 0 012.25 2.25v9a2.25 2.25 0 01-2.25 2.25h-9a2.25 2.25 0 01-2.25-2.25v-9z" />
+            </svg>
+            중지 및 Gemini AI 분석
+          </button>
+
+          <button id="btnDownloadAudio" onclick="downloadRecordedAudio()" disabled class="w-full py-2 px-4 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            녹음 오디오 저장 (.m4a)
+          </button>
+
+          <label class="w-full py-2 px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 text-slate-600 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            녹음 파일 직접 업로드 (.mp3, .wav, .m4a, .webm)
+            <input type="file" accept="audio/*" class="hidden" onchange="handleAudioFileUpload(event)" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 3단계: 아카이브 저장 & 내보내기 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <span class="text-xs font-extrabold text-navy-900 flex items-center gap-2">
+          <span class="w-5 h-5 rounded-full bg-navy-900 text-white text-[11px] flex items-center justify-center">3</span>
+          아카이브 저장 및 파일 내보내기
+        </span>
+
+        <div>
+          <label for="archiveTitleInput" class="block text-[11px] font-semibold text-slate-600 mb-1">아카이브 저장명 (선택)</label>
+          <input id="archiveTitleInput" type="text" placeholder="예: 제300회 본회의 행정사무감사"
+            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-700" />
+        </div>
+
+        <button onclick="saveCurrentToArchive()" class="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z" />
+          </svg>
+          현재 회의록 아카이브에 저장
+        </button>
+
+        <div class="space-y-2 pt-1">
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="exportToExcel('all')" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
+              엑셀 통합
+            </button>
+            <button onclick="exportToHwpx('all')" class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
+              HWPX 통합
+            </button>
+            <button onclick="exportToPDF('all')" class="py-2.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
+              PDF 통합
+            </button>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
+            <p class="text-[11px] font-bold text-slate-600">항목별 개별 다운로드</p>
+            <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+              <button onclick="exportToExcel('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
+                회의록 .xlsx
+              </button>
+              <button onclick="exportToExcel('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
+                Q&A .xlsx
+              </button>
+              <button onclick="exportToExcel('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
+                요구자료 .xlsx
+              </button>
+              <button onclick="exportToHwpx('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+                회의록 .hwpx
+              </button>
+              <button onclick="exportToHwpx('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+                Q&A .hwpx
+              </button>
+              <button onclick="exportToHwpx('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+                요구자료 .hwpx
+              </button>
+              <button onclick="exportToPDF('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
+                회의록 .pdf
+              </button>
+              <button onclick="exportToPDF('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
+                Q&A .pdf
+              </button>
+              <button onclick="exportToPDF('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
+                요구자료 .pdf
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 통계 요약 -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 text-center shadow-sm">
+          <p class="text-[11px] text-slate-500 font-semibold">전체 발언</p>
+          <p id="statTranscript" class="text-xl font-extrabold text-navy-900 mt-0.5">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 text-center shadow-sm">
+          <p class="text-[11px] text-slate-500 font-semibold">질의·답변</p>
+          <p id="statQA" class="text-xl font-extrabold text-blue-600 mt-0.5">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3 text-center shadow-sm">
+          <p class="text-[11px] text-slate-500 font-semibold">요구자료</p>
+          <p id="statRequests" class="text-xl font-extrabold text-amber-600 mt-0.5">0</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측 결과 뷰어 패널 -->
+    <section class="lg:col-span-8 flex flex-col bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden min-h-[600px]">
+      <!-- 탭 & 검색 바 -->
+      <div class="border-b border-slate-200 bg-slate-50/80 px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <button onclick="switchTab('transcript')" id="tabBtn-transcript" class="px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-blue-600 text-blue-700 bg-white">
+            전체 회의록
+          </button>
+          <button onclick="switchTab('qa')" id="tabBtn-qa" class="px-3.5 py-2 text-xs font-semibold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-700">
+            질의 및 답변 (Q&A)
+          </button>
+          <button onclick="switchTab('requests')" id="tabBtn-requests" class="px-3.5 py-2 text-xs font-semibold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-700">
+            요구자료 목록
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 pb-2">
+          <select id="speakerFilterSelect" onchange="renderActiveTab()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">전체 의원/부서</option>
+          </select>
+          <input id="searchInput" oninput="renderActiveTab()" type="text" placeholder="키워드 검색..."
+            class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-36 sm:w-44" />
+        </div>
+      </div>
+
+      <!-- 콘텐츠 영역 -->
+      <div id="resultsContainer" class="flex-1 p-4 sm:p-5 overflow-y-auto">
+        <div class="h-full flex flex-col items-center justify-center text-center py-16 text-slate-400">
+          <svg class="w-14 h-14 mb-3 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+          </svg>
+          <p class="text-sm font-bold text-slate-600">분석된 회의록이 아직 없습니다.</p>
+          <p class="text-xs mt-1 text-slate-400">좌측에서 순천시의회 생방송 탭 오디오 공유를 시작하거나<br/>녹음 파일을 업로드해 AI 분석을 실행해 주세요.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 의원·부서 명단 관리 모달 -->
+  <div id="rosterModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-extrabold">제10대 순천시의회 의원 및 집행부 부서 관리</h2>
+          <p class="text-[11px] text-blue-200 mt-0.5">AI 분석 시 의원 실명 매칭 및 부서명 표준화에 사용됩니다.</p>
+        </div>
+        <button onclick="closeRosterModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-navy-900">의원 명단 (25명 · 쉼표 또는 줄바꿈 구분)</label>
+            <span id="councilorCountLabel" class="text-[11px] text-blue-600 font-bold">25명</span>
+          </div>
+          <textarea id="councilorTextarea" rows="5" class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono leading-relaxed"></textarea>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-navy-900">순천시 집행부 부서명 (읍면동 제외 · 쉼표 또는 줄바꿈 구분)</label>
+            <span id="departmentCountLabel" class="text-[11px] text-emerald-600 font-bold">65개 부서</span>
+          </div>
+          <textarea id="departmentTextarea" rows="6" class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono leading-relaxed"></textarea>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button onclick="resetRosterToDefault()" class="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition">
+          기본 최신 명단으로 초기화
+        </button>
+        <div class="flex gap-2">
+          <button onclick="closeRosterModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-100">취소</button>
+          <button onclick="saveRoster()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gemini API 설정 모달 -->
+  <div id="apiKeyModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <h2 class="text-sm font-extrabold">Gemini API 설정</h2>
+        <button onclick="closeApiKeyModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
+          <input id="apiKeyInput" type="password" placeholder="AIza..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+          <p class="text-[11px] text-slate-500 mt-1">비워 두면 실행 환경 기본 키를 사용합니다. 입력 시 브라우저에만 저장됩니다.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">AI 분석 모델 선택</label>
+          <select id="geminiModelSelect" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="auto">자동 모드 (권장 · gemini-3-flash-preview)</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview (고속·멀티모달)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (정밀 분석)</option>
+          </select>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <button onclick="clearApiKey()" class="text-xs text-rose-600 hover:underline font-semibold">키 삭제</button>
+        <div class="flex gap-2">
+          <button onclick="closeApiKeyModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-100">닫기</button>
+          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 아카이브 보관함 모달 -->
+  <div id="archiveModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-extrabold">회의록 아카이브 보관함</h2>
+          <p class="text-[11px] text-amber-200 mt-0.5">저장된 회의록을 다시 불러오거나 이름을 변경할 수 있습니다.</p>
+        </div>
+        <button onclick="closeArchiveModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div id="archiveListContainer" class="p-5 overflow-y-auto space-y-3 flex-1"></div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button onclick="closeArchiveModal()" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 로딩 오버레이 -->
+  <div id="loadingOverlay" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl space-y-3">
+      <div class="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+      <p id="loadingTitle" class="text-sm font-extrabold text-navy-900">AI 분석 중...</p>
+      <p id="loadingDesc" class="text-xs text-slate-500">잠시만 기다려 주세요.</p>
+    </div>
+  </div>
+
+  <!-- 토스트 메시지 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 기본 데이터 및 버전 관리
+    // =========================================================================
+    const ROSTER_VERSION = '2026-12-v11';
+    const ARCHIVE_STORAGE_KEY = 'suncheon_council_archives_v1';
+    const ROSTER_STORAGE_KEY = 'suncheon_council_roster_v1';
+    const API_KEY_STORAGE_KEY = 'suncheon_council_gemini_api_key';
+    const MODEL_STORAGE_KEY = 'suncheon_council_gemini_model';
+    const THEME_STORAGE_KEY = 'suncheon_council_theme';
+
+    const DEFAULT_COUNCILORS = [
+      '유영철(의장)',
+      '이향기(행자위/부의장)',
+      '이현재(운영위원장/행자위)',
+      '장경원(행자위원장)',
+      '주우성(행자위 부위원장/운영위/예결위)',
+      '이영란(행자위)',
+      '최미희(행자위)',
+      '김미영(행자위/예결위)',
+      '이재현(행자위/예결위)',
+      '정광현(문경위원장)',
+      '김성하(문경위 부위원장/운영위/예결위)',
+      '이복남(문경위)',
+      '우성원(문경위)',
+      '노금희(문경위)',
+      '정영근(문경위/운영위 부위원장/예결위)',
+      '정수진(문경위)',
+      '김재진(문경위/운영위/예결위 부위원장)',
+      '양동진(도건위원장)',
+      '한정민(도건위 부위원장/운영위/예결위)',
+      '정홍준(도건위)',
+      '신화철(도건위/예결위원장)',
+      '서선란(도건위)',
+      '김용찬(도건위/운영위)',
+      '손두기(도건위)',
+      '김희강(도건위/운영위/예결위)'
+    ];
+
+    const DEFAULT_DEPARTMENTS = [
+      '시민주권담당관', '비서실', '감사실', '홍보실',
+      '총무과', '자치행정과', '세정과', '징수과', '회계과', '민원행정과',
+      '기획과', '예산과', '콘텐츠정책과', '도시전략과',
+      '신성장산업과', '첨단산업과', '경제진흥과', '디지털정책과',
+      '문화예술과', '관광과', '국가유산과', '체육산업과', '체육시설운영과',
+      '청년정책과', '평생교육과', '도서관운영과',
+      '사회복지과', '노인복지과', '보육아동과', '가족복지과',
+      '도시계획과', '건설과', '건축과', '허가과', '도시공간재생과', '신청사건립과',
+      '안전총괄과', '교통정책과', '교통관리과', '도로과', '공원녹지과', '토지정보과',
+      '청소자원과', '기후에너지과', '환경관리과', '산림자원과',
+      '농업정책과', '친환경농업과', '농식품유통과', '동물자원과',
+      '보건의료과', '질병관리과', '식품위생과', '건강증진과',
+      '농촌진흥과', '기술보급과',
+      '맑은물행정과', '상수도과', '하수도과',
+      '정원운영과', '정원시설과', '순천만보전과', '해양수산과',
+      '낙안읍성지원사업소', '문화예술회관'
+    ];
+
+    const state = {
+      councilors: [...DEFAULT_COUNCILORS],
+      departments: [...DEFAULT_DEPARTMENTS],
+      activeTab: 'transcript',
+      data: null,
+      archives: []
+    };
+
+    // 오디오 캡처, 분석, 저장 상태 변수
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let recordingInterval = null;
+    let recordingSeconds = 0;
+    let audioContext = null;
+    let analyserNode = null;
+    let monitorInterval = null;
+    let activeStream = null;
+    let isAutoWaiting = false;
+    let isRecordingNow = false;
+    let isAnalyzing = false;
+    let isSaving = false;
+    let silenceSeconds = 0;
+    let lastRecordedBlob = null;
+    let lastRecordedFilename = '';
+    let chunkIntervalTimer = null;
+    let allSessionChunks = [];
+    let chunkIndexCounter = 0;
+    let pendingChunkCount = 0;
+    let pendingChunkQueue = Promise.resolve();
+    const VOICE_THRESHOLD = 10;
+    const MIN_CHUNK_BYTES = 1024;
+    const MAX_CHUNK_RETRIES = 2;
+
+    // 작업 중 탭 닫기/새로고침 경고
+    window.addEventListener('beforeunload', (e) => {
+      if (isAnalyzing || isSaving || isRecordingNow) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
+    // 전역 오류 안전망 (예기치 못한 오류로 UI가 멈추는 현상 방지)
+    window.addEventListener('error', (e) => {
+      console.error('전역 오류:', e.error || e.message);
+      isAnalyzing = false;
+      isSaving = false;
+      hideLoading();
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      console.error('처리되지 않은 비동기 오류:', e.reason);
+      isAnalyzing = false;
+      isSaving = false;
+      hideLoading();
+    });
+
+    // =========================================================================
+    // 2. 초기화 및 테마
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      loadRosterFromStorage();
+      loadArchivesFromStorage();
+      const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
+      syncModelSelect(savedModel);
+      updateArchiveBadge();
+      updateStats();
+    });
+
+    function initTheme() {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
+      applyTheme(saved);
+    }
+
+    function applyTheme(theme) {
+      const isDark = theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      const moon = document.getElementById('darkModeIconMoon');
+      const sun = document.getElementById('darkModeIconSun');
+      const label = document.getElementById('darkModeLabel');
+      if (moon && sun && label) {
+        moon.classList.toggle('hidden', isDark);
+        sun.classList.toggle('hidden', !isDark);
+        label.textContent = isDark ? '라이트모드' : '다크모드';
+      }
+    }
+
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const nextTheme = isDark ? 'light' : 'dark';
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+      applyTheme(nextTheme);
+    }
+
+    function openLivePage() {
+      const url = (document.getElementById('liveUrlInput').value || '').trim() || 'https://www.sccouncil.go.kr/kr/cast/live.do';
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
+    // =========================================================================
+    // 3. 의원·부서 명단 관리
+    // =========================================================================
+    function loadRosterFromStorage() {
+      try {
+        const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
+        if (!raw) {
+          saveRosterToStorage();
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed.version !== ROSTER_VERSION) {
+          state.councilors = [...DEFAULT_COUNCILORS];
+          state.departments = [...DEFAULT_DEPARTMENTS];
+          saveRosterToStorage();
+        } else {
+          state.councilors = Array.isArray(parsed.councilors) ? parsed.councilors : [...DEFAULT_COUNCILORS];
+          state.departments = Array.isArray(parsed.departments) ? parsed.departments : [...DEFAULT_DEPARTMENTS];
+        }
+      } catch (e) {
+        state.councilors = [...DEFAULT_COUNCILORS];
+        state.departments = [...DEFAULT_DEPARTMENTS];
+      }
+    }
+
+    function saveRosterToStorage() {
+      localStorage.setItem(ROSTER_STORAGE_KEY, JSON.stringify({
+        version: ROSTER_VERSION,
+        councilors: state.councilors,
+        departments: state.departments
+      }));
+    }
+
+    function openRosterModal() {
+      document.getElementById('councilorTextarea').value = state.councilors.join('\n');
+      document.getElementById('departmentTextarea').value = state.departments.join('\n');
+      document.getElementById('councilorCountLabel').textContent = `${state.councilors.length}명`;
+      document.getElementById('departmentCountLabel').textContent = `${state.departments.length}개 부서`;
+      document.getElementById('rosterModal').classList.remove('hidden');
+    }
+
+    function closeRosterModal() {
+      document.getElementById('rosterModal').classList.add('hidden');
+    }
+
+    function saveRoster() {
+      const parseList = (str) => str.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+      const councilors = parseList(document.getElementById('councilorTextarea').value);
+      const departments = parseList(document.getElementById('departmentTextarea').value);
+      if (councilors.length === 0 || departments.length === 0) {
+        showToast('의원 명단과 부서명을 최소 1개 이상 입력해 주세요.', 'error');
+        return;
+      }
+      state.councilors = councilors;
+      state.departments = departments;
+      saveRosterToStorage();
+      closeRosterModal();
+      showToast(`저장 완료: 의원 ${councilors.length}명, 부서 ${departments.length}개`, 'success');
+    }
+
+    function resetRosterToDefault() {
+      state.councilors = [...DEFAULT_COUNCILORS];
+      state.departments = [...DEFAULT_DEPARTMENTS];
+      saveRosterToStorage();
+      document.getElementById('councilorTextarea').value = state.councilors.join('\n');
+      document.getElementById('departmentTextarea').value = state.departments.join('\n');
+      document.getElementById('councilorCountLabel').textContent = `${state.councilors.length}명`;
+      document.getElementById('departmentCountLabel').textContent = `${state.departments.length}개 부서`;
+      showToast('최신 기본 명단으로 초기화했습니다.', 'info');
+    }
+
+    // =========================================================================
+    // 4. Gemini API 키 및 모델 선택
+    // =========================================================================
+    function syncModelSelect(value) {
+      const quick = document.getElementById('quickModelSelect');
+      const modal = document.getElementById('geminiModelSelect');
+      if (quick) quick.value = value;
+      if (modal) modal.value = value;
+    }
+
+    function handleQuickModelChange(value) {
+      localStorage.setItem(MODEL_STORAGE_KEY, value);
+      syncModelSelect(value);
+      showToast(`AI 분석 모델 변경: ${value === 'auto' ? 'gemini-3-flash-preview (자동)' : value}`, 'info');
+    }
+
+    function openApiKeyModal() {
+      document.getElementById('apiKeyInput').value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+      syncModelSelect(localStorage.getItem(MODEL_STORAGE_KEY) || 'auto');
+      document.getElementById('apiKeyModal').classList.remove('hidden');
+    }
+
+    function closeApiKeyModal() {
+      document.getElementById('apiKeyModal').classList.add('hidden');
+    }
+
+    function saveApiKey() {
+      const key = document.getElementById('apiKeyInput').value.trim();
+      const model = document.getElementById('geminiModelSelect').value;
+      if (key) localStorage.setItem(API_KEY_STORAGE_KEY, key);
+      else localStorage.removeItem(API_KEY_STORAGE_KEY);
+      localStorage.setItem(MODEL_STORAGE_KEY, model);
+      syncModelSelect(model);
+      closeApiKeyModal();
+      showToast('Gemini API 설정이 저장되었습니다.', 'success');
+    }
+
+    function clearApiKey() {
+      localStorage.removeItem(API_KEY_STORAGE_KEY);
+      document.getElementById('apiKeyInput').value = '';
+      showToast('저장된 API 키를 삭제했습니다.', 'info');
+    }
+
+    // =========================================================================
+    // 5. 탭 오디오 공유, 자동 감지, 녹음 & 파일 저장
+    // =========================================================================
+    function getPreferredRecorderMimeType() {
+      const candidates = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm'];
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+        for (const t of candidates) {
+          if (MediaRecorder.isTypeSupported(t)) return t;
+        }
+      }
+      return '';
+    }
+
+    function getExtensionFromMime(mime) {
+      return 'm4a';
+    }
+
+    function setLastRecordedAudio(blob, filename) {
+      lastRecordedBlob = blob;
+      const base = filename ? filename.replace(/\.[^/.]+$/, '') : `순천시의회_녹음_${new Date().toISOString().slice(0, 10)}`;
+      lastRecordedFilename = `${base}.m4a`;
+      const btn = document.getElementById('btnDownloadAudio');
+      if (btn) {
+        btn.disabled = !blob;
+        btn.className = blob
+          ? 'w-full py-2 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer'
+          : 'w-full py-2 px-4 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-not-allowed';
+      }
+    }
+
+    function downloadRecordedAudio() {
+      if (!lastRecordedBlob) {
+        showToast('저장할 녹음 오디오가 없습니다.', 'error');
+        return;
+      }
+      const base = (lastRecordedFilename || `순천시의회_녹음_${new Date().toISOString().slice(0, 10)}`).replace(/\.[^/.]+$/, '');
+      const url = URL.createObjectURL(lastRecordedBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${base}.m4a`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`오디오 파일(${a.download})이 저장되었습니다.`, 'success');
+    }
+
+    async function startTabAudioCapture() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showToast('현재 브라우저에서는 탭 오디오 공유가 지원되지 않습니다. 녹음 파일 업로드를 이용해 주세요.', 'error');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const audioTracks = stream.getAudioTracks();
+        if (audioTracks.length === 0) {
+          stream.getTracks().forEach(t => t.stop());
+          showToast('선택한 탭에 오디오가 공유되지 않았습니다. "탭 오디오 공유"를 체크해 주세요.', 'error');
+          return;
+        }
+
+        activeStream = new MediaStream(audioTracks);
+        const autoDetect = document.getElementById('autoDetectToggle')?.checked;
+
+        audioTracks[0].addEventListener('ended', () => {
+          stopAudioMonitor();
+          if (isRecordingNow) stopRecordingAndAnalyze();
+          else resetCaptureUI('탭 공유가 종료되었습니다.');
+        });
+
+        setupAudioMonitor(activeStream);
+
+        if (autoDetect) {
+          isAutoWaiting = true;
+          silenceSeconds = 0;
+          document.getElementById('recordingStatusText').textContent = '생방송 음성 대기 중... (소리 감지 시 자동 녹음)';
+          document.getElementById('recordingIndicator').className = 'w-12 h-12 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center mb-2 transition';
+          setButtonsCapturingState(true);
+          showToast('자동 감지 모드가 켜졌습니다. 생방송 소리가 시작되면 자동으로 녹음합니다.', 'info');
+        } else {
+          beginRecording(activeStream, '의회 생방송 탭 오디오 캡처 중...');
+        }
+      } catch (err) {
+        showToast('화면/탭 오디오 공유가 취소되었거나 지원되지 않습니다.', 'error');
+      }
+    }
+
+    async function startMicAudioCapture() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('현재 브라우저에서는 마이크 녹음이 지원되지 않습니다.', 'error');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        activeStream = stream;
+        const autoDetect = document.getElementById('autoDetectToggle')?.checked;
+
+        setupAudioMonitor(activeStream);
+
+        if (autoDetect) {
+          isAutoWaiting = true;
+          silenceSeconds = 0;
+          document.getElementById('recordingStatusText').textContent = '마이크 음성 대기 중... (소리 감지 시 자동 녹음)';
+          document.getElementById('recordingIndicator').className = 'w-12 h-12 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center mb-2 transition';
+          setButtonsCapturingState(true);
+          showToast('마이크 자동 감지 모드가 켜졌습니다. 소리가 감지되면 자동으로 녹음합니다.', 'info');
+        } else {
+          beginRecording(activeStream, '마이크 직접 녹음 중...');
+        }
+      } catch (err) {
+        showToast('마이크 권한이 거부되었거나 장치를 찾을 수 없습니다.', 'error');
+      }
+    }
+
+    function setupAudioMonitor(stream) {
+      stopAudioMonitor();
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioContext.createMediaStreamSource(stream);
+      analyserNode = audioContext.createAnalyser();
+      analyserNode.fftSize = 256;
+      source.connect(analyserNode);
+
+      const dataArray = new Uint8Array(analyserNode.frequencyBinCount);
+      const levelBar = document.getElementById('audioLevelBar');
+      const countdownEl = document.getElementById('silenceCountdownText');
+      let tickCount = 0;
+
+      monitorInterval = setInterval(() => {
+        if (!analyserNode) return;
+        analyserNode.getByteFrequencyData(dataArray);
+        const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+        const level = Math.min(100, Math.round((avg / 128) * 100));
+
+        if (levelBar) {
+          levelBar.style.width = `${level}%`;
+          levelBar.className = `h-full transition-all duration-100 rounded-full ${level >= VOICE_THRESHOLD ? 'bg-emerald-500' : 'bg-slate-400'}`;
+        }
+
+        const autoDetect = document.getElementById('autoDetectToggle')?.checked;
+        if (!autoDetect) {
+          if (countdownEl) countdownEl.textContent = '';
+          return;
+        }
+
+        if (isAutoWaiting && !isRecordingNow && level >= VOICE_THRESHOLD) {
+          isAutoWaiting = false;
+          silenceSeconds = 0;
+          beginRecording(activeStream, '음성 감지됨 · 자동 녹음 중...');
+          showToast('생방송 음성이 감지되어 자동 녹음을 시작했습니다.', 'success');
+          return;
+        }
+
+        if (isRecordingNow) {
+          tickCount++;
+          if (tickCount >= 4) {
+            tickCount = 0;
+            const timeoutSec = parseInt(document.getElementById('silenceTimeoutSelect')?.value || '30', 10);
+            if (level < VOICE_THRESHOLD) {
+              silenceSeconds++;
+              const remain = Math.max(0, timeoutSec - silenceSeconds);
+              if (countdownEl) countdownEl.textContent = `무음 ${silenceSeconds}초 (자동종료 ${remain}초 전)`;
+              if (silenceSeconds >= timeoutSec) {
+                if (countdownEl) countdownEl.textContent = '';
+                showToast('무음이 지속되어 방송 종료로 판단하고 자동 분석을 시작합니다.', 'info');
+                stopRecordingAndAnalyze();
+              }
+            } else {
+              silenceSeconds = 0;
+              if (countdownEl) countdownEl.textContent = '';
+            }
+          }
+        }
+      }, 250);
+    }
+
+    function stopAudioMonitor() {
+      if (monitorInterval) { clearInterval(monitorInterval); monitorInterval = null; }
+      if (audioContext) { audioContext.close().catch(() => {}); audioContext = null; }
+      analyserNode = null;
+      const levelBar = document.getElementById('audioLevelBar');
+      const countdownEl = document.getElementById('silenceCountdownText');
+      if (levelBar) levelBar.style.width = '0%';
+      if (countdownEl) countdownEl.textContent = '';
+    }
+
+    function setButtonsCapturingState(active) {
+      const btnStart = document.getElementById('btnStartTab');
+      const btnStartMic = document.getElementById('btnStartMic');
+      const btnStop = document.getElementById('btnStopMic');
+      if (active) {
+        btnStart.disabled = true;
+        btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
+        if (btnStartMic) {
+          btnStartMic.disabled = true;
+          btnStartMic.className = 'w-full py-2 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-xs flex items-center justify-center gap-2 transition cursor-not-allowed';
+        }
+        btnStop.disabled = false;
+        btnStop.className = 'w-full py-2.5 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm cursor-pointer';
+      } else {
+        btnStart.disabled = false;
+        btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm';
+        if (btnStartMic) {
+          btnStartMic.disabled = false;
+          btnStartMic.className = 'w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 transition shadow-sm';
+        }
+        btnStop.disabled = true;
+        btnStop.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
+      }
+    }
+
+    function resetCaptureUI(statusMsg) {
+      isAutoWaiting = false;
+      isRecordingNow = false;
+      silenceSeconds = 0;
+      clearInterval(recordingInterval);
+      if (chunkIntervalTimer) { clearInterval(chunkIntervalTimer); chunkIntervalTimer = null; }
+      document.getElementById('recordingIndicator').className = 'w-12 h-12 rounded-full bg-slate-200 text-slate-600 mx-auto flex items-center justify-center mb-2';
+      document.getElementById('recordingStatusText').textContent = statusMsg || '대기 중';
+      setButtonsCapturingState(false);
+    }
+
+    function beginRecording(stream, label) {
+      audioChunks = [];
+      allSessionChunks = [];
+      chunkIndexCounter = 0;
+      isRecordingNow = true;
+      silenceSeconds = 0;
+      const isRealtime = document.getElementById('realtimeChunkToggle')?.checked;
+
+      if (isRealtime) {
+        state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
+        updateStats();
+        renderActiveTab();
+      }
+
+      startMediaRecorderSegment(stream);
+
+      recordingSeconds = 0;
+      document.getElementById('recordingStatusText').textContent = isRealtime ? `${label} (실시간 청크 분석)` : label;
+      document.getElementById('recordingIndicator').className = 'w-12 h-12 rounded-full bg-red-600 text-white mx-auto flex items-center justify-center mb-2 recording-pulse';
+      setButtonsCapturingState(true);
+
+      clearInterval(recordingInterval);
+      recordingInterval = setInterval(() => {
+        recordingSeconds++;
+        const m = String(Math.floor(recordingSeconds / 60)).padStart(2, '0');
+        const s = String(recordingSeconds % 60).padStart(2, '0');
+        document.getElementById('recordingTimer').textContent = `${m}:${s}`;
+      }, 1000);
+
+      if (chunkIntervalTimer) clearInterval(chunkIntervalTimer);
+      if (isRealtime) {
+        const intervalSec = parseInt(document.getElementById('chunkIntervalSelect')?.value || '60', 10);
+        chunkIntervalTimer = setInterval(() => {
+          if (isRecordingNow && activeStream) {
+            rotateAndAnalyzeChunk(activeStream);
+          }
+        }, intervalSec * 1000);
+      }
+    }
+
+    function startMediaRecorderSegment(stream) {
+      const localChunks = [];
+      const preferredMime = getPreferredRecorderMimeType();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          localChunks.push(e.data);
+          allSessionChunks.push(e.data);
+        }
+      };
+      recorder._localChunks = localChunks;
+      mediaRecorder = recorder;
+      audioChunks = localChunks;
+      recorder.start();
+    }
+
+    function rotateAndAnalyzeChunk(stream) {
+      if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+      const oldRecorder = mediaRecorder;
+      const segmentChunks = oldRecorder._localChunks || audioChunks;
+      const mimeType = oldRecorder.mimeType || 'audio/webm';
+
+      oldRecorder.onstop = () => {
+        const chunkBlob = new Blob(segmentChunks, { type: mimeType });
+        if (chunkBlob.size >= MIN_CHUNK_BYTES) {
+          chunkIndexCounter++;
+          const idx = chunkIndexCounter;
+          pendingChunkQueue = pendingChunkQueue.then(() => analyzeChunkAndAppend(chunkBlob, idx));
+        }
+      };
+
+      try {
+        oldRecorder.stop();
+      } catch (e) {
+        console.warn('이전 청크 레코더 종료 오류:', e);
+      }
+      startMediaRecorderSegment(stream);
+    }
+
+    async function analyzeChunkAndAppend(blob, chunkNum) {
+      if (!blob || blob.size < MIN_CHUNK_BYTES) return;
+      pendingChunkCount++;
+      isAnalyzing = true;
+      showToast(`실시간 ${chunkNum}번 구간 AI 분석 중...`, 'info');
+      try {
+        const base64Data = await blobToBase64(blob);
+        const mimeType = getAudioMimeType(blob);
+        const recentTranscript = (state.data?.transcript || []).slice(-2)
+          .map(t => `[${t.speaker}] ${t.content}`).join('\n');
+        const contextHint = recentTranscript
+          ? `\n\n[직전 구간 마지막 발언 참고 (문맥 및 화자 연결 유지용)]\n${recentTranscript}`
+          : '';
+
+        const parts = [
+          { text: `첨부된 순천시의회 회의 실시간 구간(#${chunkNum}) 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 요약·생략 없이 발언 전체를 들리는 그대로 전문(Verbatim) 기록하세요. 의원명은 반드시 등록된 실명으로 표기하고, 집행부 답변자는 실명 없이 부서명만 표기하세요. 요구자료(materialRequests)는 의원이 실제로 요구한 자료만 추출하고, 요구하지 않은 내용이나 추정 항목은 절대 넣지 마세요.${contextHint}` },
+          { inlineData: { mimeType, data: base64Data } }
+        ];
+
+        let parsed = null;
+        let lastError = null;
+        for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+          try {
+            parsed = await callGeminiStructured(parts);
+            break;
+          } catch (err) {
+            lastError = err;
+            if (attempt < MAX_CHUNK_RETRIES) {
+              const delayMs = 1500 * (attempt + 1);
+              showToast(`실시간 ${chunkNum}번 구간 재시도 중... (${attempt + 1}/${MAX_CHUNK_RETRIES})`, 'info');
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+            }
+          }
+        }
+        if (!parsed) throw lastError || new Error('청크 분석 실패');
+
+        if (!state.data) {
+          state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
+        }
+        if (Array.isArray(parsed.transcript)) state.data.transcript.push(...parsed.transcript);
+        if (Array.isArray(parsed.inquiries)) state.data.inquiries.push(...parsed.inquiries);
+        if (Array.isArray(parsed.answers)) state.data.answers.push(...parsed.answers);
+        if (Array.isArray(parsed.materialRequests)) state.data.materialRequests.push(...parsed.materialRequests);
+
+        populateFilterSelect();
+        updateStats();
+        renderActiveTab();
+        showToast(`실시간 ${chunkNum}번 구간 회의록이 누적되었습니다.`, 'success');
+      } catch (e) {
+        console.error(e);
+        showToast(`실시간 ${chunkNum}번 구간 분석 실패 (재시도 초과)`, 'error');
+      } finally {
+        pendingChunkCount = Math.max(0, pendingChunkCount - 1);
+        if (pendingChunkCount === 0) isAnalyzing = false;
+      }
+    }
+
+    async function stopRecordingAndAnalyze() {
+      stopAudioMonitor();
+      if (chunkIntervalTimer) { clearInterval(chunkIntervalTimer); chunkIntervalTimer = null; }
+      if (!isRecordingNow || !mediaRecorder) {
+        if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
+        resetCaptureUI('대기 중 (감지 취소됨)');
+        showToast('자동 감지 대기를 종료했습니다.', 'info');
+        return;
+      }
+
+      const isRealtime = document.getElementById('realtimeChunkToggle')?.checked;
+      isRecordingNow = false;
+      clearInterval(recordingInterval);
+      resetCaptureUI(isRealtime ? '실시간 마무리 분석 중...' : '캡처 완료 (AI 분석 중)');
+
+      const recorderToStop = mediaRecorder;
+      const finalSegmentChunks = recorderToStop._localChunks || audioChunks;
+      mediaRecorder = null;
+      const mimeFallback = recorderToStop.mimeType || 'audio/webm';
+      recorderToStop.onstop = async () => {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const ext = getExtensionFromMime(mimeFallback);
+        if (isRealtime) {
+          const lastChunkBlob = new Blob(finalSegmentChunks, { type: mimeFallback });
+          const fullBlob = new Blob(allSessionChunks, { type: mimeFallback });
+          setLastRecordedAudio(fullBlob, `순천시의회_실시간녹음_${stamp}.${ext}`);
+          if (lastChunkBlob.size >= MIN_CHUNK_BYTES) {
+            chunkIndexCounter++;
+            const idx = chunkIndexCounter;
+            pendingChunkQueue = pendingChunkQueue.then(() => analyzeChunkAndAppend(lastChunkBlob, idx));
+          }
+          await pendingChunkQueue;
+          resetCaptureUI('실시간 분석 완료');
+          if (document.getElementById('autoArchiveToggle')?.checked && state.data) {
+            await saveCurrentToArchive();
+          }
+        } else {
+          const blob = new Blob(finalSegmentChunks, { type: mimeFallback });
+          setLastRecordedAudio(blob, `순천시의회_녹음_${stamp}.${ext}`);
+          await analyzeAudioBlob(blob);
+        }
+      };
+      recorderToStop.stop();
+      if (activeStream) { activeStream.getTracks().forEach(t => t.stop()); activeStream = null; }
+    }
+
+    async function handleAudioFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      event.target.value = '';
+      setLastRecordedAudio(file, file.name);
+      await analyzeAudioBlob(file);
+    }
+
+    async function analyzeAudioBlob(blob) {
+      const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
+      isAnalyzing = true;
+      const savedKey = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+      let uploadedFileName = null;
+
+      try {
+        if (!savedKey && blob.size > 15 * 1024 * 1024) {
+          openApiKeyModal();
+          throw new Error('15MB 이상 대용량 파일은 Gemini API 키 설정이 필요합니다.');
+        }
+
+        let targetBlob = blob;
+        let mimeType = getAudioMimeType(targetBlob);
+        const promptText = '첨부된 순천시의회 회의 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 절대로 요약하거나 생략하지 말고 발화자의 발언을 들리는 그대로 전문(Verbatim) 전체 기록하세요. 의원명은 반드시 등록된 실명으로 표기하고, 집행부 답변자는 실명 없이 부서명만 표기하세요. 요구자료(materialRequests)는 의원이 실제로 제출을 요구한 자료만 추출하고, 추정하거나 임의로 추가하지 마세요.';
+
+        const runAnalysis = async (currentBlob, currentMime) => {
+          const useFileApi = currentBlob.size > 15 * 1024 * 1024;
+          const currentMb = (currentBlob.size / (1024 * 1024)).toFixed(1);
+          let audioPart;
+
+          if (useFileApi) {
+            showLoading(
+              `대용량 오디오 업로드 중 (${currentMb}MB)`,
+              'Gemini File API를 통해 대용량 녹음 파일을 업로드하고 있습니다...'
+            );
+            const uploadedFile = await uploadToGeminiFileApi(currentBlob, currentMime, savedKey);
+            uploadedFileName = uploadedFile.name;
+            await waitForGeminiFileActive(uploadedFile.name, savedKey);
+            audioPart = { fileData: { mimeType: currentMime, fileUri: uploadedFile.uri } };
+          } else {
+            showLoading('음성 파일 전사 및 실명 분석 중', 'Gemini AI가 음성을 듣고 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...');
+            const base64Data = await blobToBase64(currentBlob);
+            audioPart = { inlineData: { mimeType: currentMime, data: base64Data } };
+          }
+
+          showLoading('음성 파일 전사 및 실명 분석 중', 'Gemini AI가 음성을 듣고 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...');
+          return await callGeminiStructured([
+            { text: promptText },
+            audioPart
+          ]);
+        };
+
+        let parsed;
+        try {
+          parsed = await runAnalysis(targetBlob, mimeType);
+        } catch (firstErr) {
+          const msg = String(firstErr?.message || '');
+          const isProcessingError = msg.includes('failed to be processed') || msg.includes('처리에 실패') || msg.includes('Unsupported');
+          if (!isProcessingError || mimeType === 'audio/wav') {
+            throw firstErr;
+          }
+          // 기존 업로드 파일 정리 후 표준 16kHz 모노 WAV로 자동 변환 재시도
+          if (uploadedFileName) {
+            await deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
+            uploadedFileName = null;
+          }
+          showLoading(
+            `오디오 자동 변환 중 (${sizeMb}MB)`,
+            '원본 코덱 처리를 실패하여 표준 16kHz 모노 WAV로 자동 변환하고 있습니다...'
+          );
+          targetBlob = await convertBlobToWav16kMono(blob);
+          mimeType = 'audio/wav';
+          parsed = await runAnalysis(targetBlob, mimeType);
+        }
+
+        state.data = parsed;
+        populateFilterSelect();
+        updateStats();
+        renderActiveTab();
+        showToast('오디오 전사 및 실명 분석이 완료되었습니다!', 'success');
+
+        if (document.getElementById('autoArchiveToggle')?.checked) {
+          await saveCurrentToArchive();
+        }
+      } catch (e) {
+        console.error(e);
+        showToast(`오디오 분석 실패: ${e.message || 'API 키와 네트워크를 확인해 주세요.'}`, 'error');
+      } finally {
+        if (uploadedFileName) {
+          deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
+        }
+        isAnalyzing = false;
+        hideLoading();
+      }
+    }
+
+    async function convertBlobToWav16kMono(blob) {
+      const arrayBuffer = await blob.arrayBuffer();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const decodeCtx = new AudioCtx();
+      let audioBuffer;
+      try {
+        audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
+      } finally {
+        decodeCtx.close().catch(() => {});
+      }
+
+      const targetRate = 16000;
+      const targetLength = Math.max(1, Math.ceil(audioBuffer.duration * targetRate));
+      const offlineCtx = new OfflineAudioContext(1, targetLength, targetRate);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+      const renderedBuffer = await offlineCtx.startRendering();
+      const samples = renderedBuffer.getChannelData(0);
+
+      // 16-bit PCM WAV 헤더 + 데이터 생성
+      const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(wavBuffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 1, true); // Mono
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        offset += 2;
+      }
+
+      const baseName = (blob.name || 'audio').replace(/\.[^/.]+$/, '');
+      const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+      wavBlob.name = `${baseName}_16k.wav`;
+      return wavBlob;
+    }
+
+    async function uploadToGeminiFileApi(blob, mimeType, apiKey) {
+      const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`;
+      const displayName = blob.name || `suncheon_audio_${Date.now()}.m4a`;
+
+      // 1단계: Resumable 업로드 세션 시작
+      const startRes = await fetch(startUrl, {
+        method: 'POST',
+        headers: {
+          'X-Goog-Upload-Protocol': 'resumable',
+          'X-Goog-Upload-Command': 'start',
+          'X-Goog-Upload-Header-Content-Length': String(blob.size),
+          'X-Goog-Upload-Header-Content-Type': mimeType,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ file: { display_name: displayName } })
+      });
+
+      if (!startRes.ok) {
+        let errDetail = '';
+        try {
+          const errJson = await startRes.json();
+          errDetail = errJson?.error?.message || '';
+        } catch (_) {}
+        throw new Error(`파일 업로드 시작 실패 (${startRes.status})${errDetail ? ': ' + errDetail : ''}`);
+      }
+
+      const uploadUrl = startRes.headers.get('X-Goog-Upload-URL');
+      if (!uploadUrl) {
+        throw new Error('업로드 세션 URL을 받지 못했습니다.');
+      }
+
+      // 2단계: 실제 바이너리 업로드
+      const uploadRes = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Length': String(blob.size),
+          'X-Goog-Upload-Offset': '0',
+          'X-Goog-Upload-Command': 'upload, finalize'
+        },
+        body: blob
+      });
+
+      if (!uploadRes.ok) {
+        throw new Error(`파일 데이터 전송 실패 (${uploadRes.status})`);
+      }
+
+      const uploadJson = await uploadRes.json();
+      if (!uploadJson?.file?.uri || !uploadJson?.file?.name) {
+        throw new Error('업로드된 파일 정보를 확인할 수 없습니다.');
+      }
+      return uploadJson.file;
+    }
+
+    async function waitForGeminiFileActive(fileName, apiKey) {
+      const maxChecks = 60;
+      for (let i = 0; i < maxChecks; i++) {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`);
+        if (!res.ok) throw new Error(`파일 처리 상태 확인 실패 (${res.status})`);
+        const fileInfo = await res.json();
+        if (fileInfo.state === 'ACTIVE') return fileInfo;
+        if (fileInfo.state === 'FAILED') {
+          const detail = fileInfo.error?.message ? ` (${fileInfo.error.message})` : '';
+          throw new Error(`Gemini 서버에서 오디오 파일 처리에 실패했습니다.${detail}`);
+        }
+        showLoading('대용량 오디오 처리 대기 중', `Gemini 서버에서 파일을 준비하고 있습니다... (${i + 1}회 확인)`);
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      throw new Error('오디오 파일 처리 대기 시간이 초과되었습니다.');
+    }
+
+    async function deleteGeminiFile(fileName, apiKey) {
+      await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`, {
+        method: 'DELETE'
+      });
+    }
+
+    // =========================================================================
+    // 6. Gemini AI 분석 및 MIME 타입 보정
+    // =========================================================================
+    function getAudioMimeType(blob) {
+      const rawType = (blob?.type || '').toLowerCase().split(';')[0].trim();
+      if (rawType && rawType !== 'application/octet-stream') {
+        if (rawType === 'audio/x-m4a' || rawType === 'audio/m4a') return 'audio/mp4';
+        if (rawType === 'audio/mpeg') return 'audio/mp3';
+        return rawType;
+      }
+      const name = (blob?.name || '').toLowerCase();
+      if (name.endsWith('.mp3')) return 'audio/mp3';
+      if (name.endsWith('.wav')) return 'audio/wav';
+      if (name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
+      if (name.endsWith('.ogg')) return 'audio/ogg';
+      if (name.endsWith('.flac')) return 'audio/flac';
+      return 'audio/webm';
+    }
+
+    async function callGeminiStructured(parts) {
+      const apiKey = (localStorage.getItem(API_KEY_STORAGE_KEY) || '').trim();
+      const selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
+      const model = selectedModel === 'auto' ? 'gemini-3-flash-preview' : selectedModel;
+
+      const systemInstruction = `당신은 대한민국 순천시의회 전문 속기사 및 회의록 분석 AI입니다.
+아래 등록된 의원 명단과 순천시 집행부 부서 명단을 기준으로 발언자를 정확히 구분하여 JSON으로 응답하세요.
+
+[등록된 의원 명단]
+${state.councilors.join(', ')}
+
+[등록된 집행부 부서 명단]
+${state.departments.join(', ')}
+
+[필수 작성 규칙]
+1. transcript(전체 회의록): 절대로 요약하거나 생략하지 말고, 들리는 그대로 전문(Verbatim)을 시간순으로 기록하세요.
+2. 의원 발언자는 반드시 등록된 실명(예: 홍길동 의원)으로 표기하세요.
+3. 집행부 답변자는 실명 없이 부서명(예: 총무과)으로만 표기하세요.
+4. materialRequests(요구자료): 의원이 발언 중에 직접 제출을 요구한 자료만 엄격하게 추출하세요. 추정하거나 임의로 추가하지 마세요. 요구가 없으면 빈 배열([])로 두세요.
+5. inquiries(질의)와 answers(답변)는 반드시 같은 개수·같은 순서로 1:1 대응되게 작성하세요. 같은 부서가 여러 번 답변한 경우에도 하나로 묶지 말고 각 질의 주제에 맞는 개별 답변을 따로 작성하세요.
+6. 반드시 아래 JSON 스키마만 출력하세요(마크다운 코드블록 금지).
+
+{
+  "summary": "회의 전체 핵심 요약",
+  "transcript": [
+    { "timestamp": "00:00", "speaker": "발언자명 또는 부서명", "role": "의원|부서|의장|기타", "content": "발언 전문" }
+  ],
+  "inquiries": [
+    { "councilor": "의원 실명", "category": "질의 분류", "targetDepartment": "대상 부서명", "summary": "질의 주제 요약", "detail": "질의 상세 내용" }
+  ],
+  "answers": [
+    { "councilor": "질의한 의원 실명", "department": "답변 부서명", "summary": "답변 핵심 요약", "actionPlan": "향후 조치 계획" }
+  ],
+  "materialRequests": [
+    { "councilor": "요구 의원 실명", "department": "제출 부서명", "documentName": "요구 자료명", "detailScope": "세부 내용/범위", "deadline": "제출 기한" }
+  ]
+}`;
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`;
+      const payload = JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json'
+        }
+      });
+
+      const maxRetries = 2;
+      let res = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload
+          });
+          if (res.ok) break;
+          const retryable = res.status === 429 || res.status >= 500;
+          if (!retryable || attempt === maxRetries) break;
+          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        } catch (err) {
+          lastErr = err;
+          if (attempt === maxRetries) throw lastErr;
+          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+
+      if (!res || !res.ok) {
+        let errDetail = '';
+        try {
+          const errJson = await res.json();
+          errDetail = errJson?.error?.message || '';
+        } catch (_) {}
+        throw new Error(`API 오류 (${res?.status || '네트워크'})${errDetail ? ': ' + errDetail : ''}`);
+      }
+
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
+
+      const parsed = safeParseGeminiJson(text);
+      return {
+        summary: parsed.summary || '',
+        transcript: Array.isArray(parsed.transcript) ? parsed.transcript : [],
+        inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+        answers: Array.isArray(parsed.answers) ? parsed.answers : [],
+        materialRequests: Array.isArray(parsed.materialRequests) ? parsed.materialRequests : []
+      };
+    }
+
+    function safeParseGeminiJson(rawText) {
+      const cleaned = String(rawText || '')
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      try {
+        return JSON.parse(cleaned);
+      } catch (_) {
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+        throw new Error('AI 응답(JSON) 형식을 해석하지 못했습니다. 다시 시도해 주세요.');
+      }
+    }
+
+    function renderTranscript(container, filter, keyword) {
+      const list = (state.data.transcript || []).filter(t => {
+        if (filter !== 'all' && t.speaker !== filter) return false;
+        if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+      if (list.length === 0) {
+        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 회의록 발언이 없습니다.</p>';
+        return;
+      }
+      container.innerHTML = `<div class="space-y-2.5">${list.map(t => `
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold text-navy-900">${escapeHtml(t.speaker || '발언자')}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(t.role || '발언')}</span>
+            </div>
+            <span class="text-[11px] font-mono text-slate-400">${escapeHtml(t.timestamp || '')}</span>
+          </div>
+          <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(t.content || '')}</p>
+        </div>
+      `).join('')}</div>`;
+    }
+
+    function buildMatchedQAPairs(inquiries, answers) {
+      const usedAnswerIndices = new Set();
+      const safeAnswers = Array.isArray(answers) ? answers : [];
+      const normalize = (v) => String(v || '').replace(/\s+/g, '').replace(/의원$/g, '');
+
+      return (inquiries || []).map((inq, inqIdx) => {
+        let matchedIndex = -1;
+        const targetDept = normalize(inq.targetDepartment);
+        const inqCouncilor = normalize(inq.councilor);
+
+        // 1차: 의원 실명 + 대상 부서가 모두 일치하는 미사용 답변
+        if (inqCouncilor && targetDept) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.councilor) === inqCouncilor &&
+            normalize(ans?.department) === targetDept
+          );
+        }
+        // 2차: 의원 실명이 일치하는 미사용 답변
+        if (matchedIndex === -1 && inqCouncilor) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.councilor) === inqCouncilor
+          );
+        }
+        // 3차: 같은 인덱스(순서)이고 대상 부서가 일치하는 미사용 답변 (구버전 데이터 호환)
+        if (
+          matchedIndex === -1 &&
+          inqIdx < safeAnswers.length &&
+          !usedAnswerIndices.has(inqIdx) &&
+          (!targetDept || normalize(safeAnswers[inqIdx]?.department) === targetDept)
+        ) {
+          matchedIndex = inqIdx;
+        }
+        // 4차: 대상 부서명 일치 + 미사용 답변
+        if (matchedIndex === -1 && targetDept) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.department) === targetDept
+          );
+        }
+        // 5차: 남아 있는 미사용 답변을 순서대로 매칭
+        if (matchedIndex === -1) {
+          matchedIndex = safeAnswers.findIndex((_, idx) => !usedAnswerIndices.has(idx));
+        }
+
+        let ans = null;
+        if (matchedIndex !== -1) {
+          usedAnswerIndices.add(matchedIndex);
+          ans = safeAnswers[matchedIndex];
+        }
+        return { inq, ans };
+      });
+    }
+
+    function renderQA(container, filter, keyword) {
+      const inquiries = state.data.inquiries || [];
+      const answers = state.data.answers || [];
+      const pairs = buildMatchedQAPairs(inquiries, answers).filter(({ inq, ans }) => {
+        if (filter !== 'all' && inq.councilor !== filter && ans?.department !== filter) return false;
+        if (keyword && !JSON.stringify({ inq, ans }).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+
+      if (pairs.length === 0) {
+        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 질의·답변 내역이 없습니다.</p>';
+        return;
+      }
+
+      // 의원별 그룹화 (등장 순서 유지)
+      const grouped = new Map();
+      pairs.forEach(pair => {
+        const key = (pair.inq.councilor || '의원').trim();
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(pair);
+      });
+
+      container.innerHTML = `<div class="space-y-4">${Array.from(grouped.entries()).map(([councilor, items]) => `
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+          <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between">
+            <span class="text-xs font-extrabold">${escapeHtml(councilor)}</span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
+          </div>
+          <div class="p-3.5 space-y-3">
+            ${items.map(({ inq, ans }) => `
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold text-blue-600">대상 부서: ${escapeHtml(inq.targetDepartment || '-')}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq.category || '질의')}</span>
+                  </div>
+                  <p class="text-xs font-bold text-slate-800">${escapeHtml(inq.summary || '')}</p>
+                  <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq.detail || '')}</p>
+                </div>
+                <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-1.5">
+                  <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(ans?.department || inq.targetDepartment || '담당 부서')}</p>
+                  <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
+                  <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('')}</div>`;
+    }
+
+    function renderRequests(container, filter, keyword) {
+      const list = (state.data.materialRequests || []).filter(r => {
+        if (filter !== 'all' && r.councilor !== filter && r.department !== filter) return false;
+        if (keyword && !JSON.stringify(r).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+      if (list.length === 0) {
+        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">추출된 의원 요구자료가 없습니다.</p>';
+        return;
+      }
+      container.innerHTML = `<div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-100 text-slate-600 font-bold">
+            <tr>
+              <th class="p-3">요구 의원</th>
+              <th class="p-3">제출 부서</th>
+              <th class="p-3">요구 자료명</th>
+              <th class="p-3">세부 내용 / 범위</th>
+              <th class="p-3">제출 기한</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 bg-white">
+            ${list.map(r => `
+              <tr>
+                <td class="p-3 font-bold text-navy-900 whitespace-nowrap">${escapeHtml(r.councilor || '-')}</td>
+                <td class="p-3 text-emerald-700 font-semibold whitespace-nowrap">${escapeHtml(r.department || '-')}</td>
+                <td class="p-3 font-bold text-slate-800">${escapeHtml(r.documentName || '-')}</td>
+                <td class="p-3 text-slate-600 leading-relaxed">${escapeHtml(r.detailScope || '-')}</td>
+                <td class="p-3 text-slate-600 whitespace-nowrap">${escapeHtml(r.deadline || '-')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>`;
+    }
+
+    // =========================================================================
+    // 8. 아카이브 보관함 (저장, 불러오기, 이름 변경, 삭제) + IndexedDB 오디오 저장
+    // =========================================================================
+    const AUDIO_DB_NAME = 'suncheon_council_audio_db';
+    const AUDIO_STORE_NAME = 'archive_audios';
+    const archiveAudioUrls = {};
+
+    function openAudioDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('이 브라우저는 IndexedDB를 지원하지 않습니다.'));
+          return;
+        }
+        const request = indexedDB.open(AUDIO_DB_NAME, 1);
+        request.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
+            db.createObjectStore(AUDIO_STORE_NAME, { keyPath: 'id' });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    async function saveArchiveAudio(id, blob, filename) {
+      try {
+        const db = await openAudioDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+          tx.objectStore(AUDIO_STORE_NAME).put({ id, blob, filename });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {
+        console.error('오디오 저장 실패:', e);
+        return false;
+      }
+    }
+
+    async function getArchiveAudio(id) {
+      try {
+        const db = await openAudioDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+          const req = tx.objectStore(AUDIO_STORE_NAME).get(id);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        console.error('오디오 조회 실패:', e);
+        return null;
+      }
+    }
+
+    async function deleteArchiveAudio(id) {
+      try {
+        const db = await openAudioDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+          tx.objectStore(AUDIO_STORE_NAME).delete(id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {
+        console.error('오디오 삭제 실패:', e);
+        return false;
+      }
+    }
+
+    function loadArchivesFromStorage() {
+      try {
+        const raw = localStorage.getItem(ARCHIVE_STORAGE_KEY);
+        state.archives = raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        state.archives = [];
+      }
+    }
+
+    function saveArchivesToStorage() {
+      try {
+        localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(state.archives));
+        updateArchiveBadge();
+      } catch (e) {
+        console.error('아카이브 저장 실패:', e);
+        showToast('브라우저 저장 공간이 부족합니다. 오래된 아카이브를 삭제한 뒤 다시 시도해 주세요.', 'error');
+      }
+    }
+
+    function updateArchiveBadge() {
+      const badge = document.getElementById('archiveCountBadge');
+      if (badge) badge.textContent = String(state.archives.length);
+    }
+
+    function updateStats() {
+      const tr = state.data?.transcript?.length || 0;
+      const qa = state.data?.inquiries?.length || 0;
+      const req = state.data?.materialRequests?.length || 0;
+      const elTr = document.getElementById('statTranscript');
+      const elQa = document.getElementById('statQA');
+      const elReq = document.getElementById('statRequests');
+      if (elTr) elTr.textContent = String(tr);
+      if (elQa) elQa.textContent = String(qa);
+      if (elReq) elReq.textContent = String(req);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['transcript', 'qa', 'requests'].forEach(t => {
+        const btn = document.getElementById(`tabBtn-${t}`);
+        if (!btn) return;
+        if (t === tab) {
+          btn.className = 'px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-blue-600 text-blue-700 bg-white';
+        } else {
+          btn.className = 'px-3.5 py-2 text-xs font-semibold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-700';
+        }
+      });
+      renderActiveTab();
+    }
+
+    function populateFilterSelect() {
+      const select = document.getElementById('speakerFilterSelect');
+      if (!select) return;
+      const prev = select.value;
+      const names = new Set();
+      if (state.data) {
+        (state.data.transcript || []).forEach(t => { if (t.speaker) names.add(t.speaker); });
+        (state.data.inquiries || []).forEach(i => { if (i.councilor) names.add(i.councilor); });
+        (state.data.answers || []).forEach(a => { if (a.department) names.add(a.department); });
+        (state.data.materialRequests || []).forEach(r => {
+          if (r.councilor) names.add(r.councilor);
+          if (r.department) names.add(r.department);
+        });
+      }
+      select.innerHTML = '<option value="all">전체 의원/부서</option>' +
+        Array.from(names).sort().map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+      if (Array.from(names).includes(prev)) select.value = prev;
+    }
+
+    function renderActiveTab() {
+      const container = document.getElementById('resultsContainer');
+      if (!container) return;
+      if (!state.data) return;
+      const filter = document.getElementById('speakerFilterSelect')?.value || 'all';
+      const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+      if (state.activeTab === 'transcript') renderTranscript(container, filter, keyword);
+      else if (state.activeTab === 'qa') renderQA(container, filter, keyword);
+      else if (state.activeTab === 'requests') renderRequests(container, filter, keyword);
+    }
+
+    async function saveCurrentToArchive() {
+      if (!state.data) {
+        showToast('저장할 회의록 데이터가 없습니다.', 'error');
+        return;
+      }
+      isSaving = true;
+      try {
+        const inputEl = document.getElementById('archiveTitleInput');
+        const customTitle = (inputEl?.value || '').trim();
+        const now = new Date();
+        const defaultTitle = `순천시의회 회의록 (${now.toLocaleDateString('ko-KR')} ${now.toTimeString().slice(0, 5)})`;
+        const id = `arc_${Date.now()}`;
+        let hasAudio = false;
+        let audioFilename = '';
+        if (lastRecordedBlob) {
+          audioFilename = lastRecordedFilename || `순천시의회_녹음_${now.toISOString().slice(0, 10)}.${getExtensionFromMime(lastRecordedBlob.type)}`;
+          hasAudio = await saveArchiveAudio(id, lastRecordedBlob, audioFilename);
+        }
+        state.archives.unshift({
+          id,
+          title: customTitle || defaultTitle,
+          savedAt: now.toISOString(),
+          data: JSON.parse(JSON.stringify(state.data)),
+          hasAudio,
+          audioFilename
+        });
+        saveArchivesToStorage();
+        if (inputEl) inputEl.value = '';
+        showToast('현재 회의록이 아카이브에 저장되었습니다.', 'success');
+      } catch (e) {
+        console.error(e);
+        showToast('아카이브 저장 중 오류가 발생했습니다.', 'error');
+      } finally {
+        isSaving = false;
+      }
+    }
+
+    function openArchiveModal() {
+      renderArchiveList();
+      document.getElementById('archiveModal').classList.remove('hidden');
+    }
+
+    function revokeAllArchiveAudioUrls() {
+      Object.keys(archiveAudioUrls).forEach(id => {
+        try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
+        delete archiveAudioUrls[id];
+      });
+    }
+
+    function closeArchiveModal() {
+      revokeAllArchiveAudioUrls();
+      document.getElementById('archiveModal').classList.add('hidden');
+    }
+
+    function renderArchiveList() {
+      const container = document.getElementById('archiveListContainer');
+      if (state.archives.length === 0) {
+        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-10">아카이브에 저장된 회의록이 없습니다.</p>';
+        return;
+      }
+      container.innerHTML = state.archives.map(item => {
+        const dt = new Date(item.savedAt).toLocaleString('ko-KR');
+        const qaCnt = item.data?.inquiries?.length || 0;
+        const reqCnt = item.data?.materialRequests?.length || 0;
+        const audioBadge = item.hasAudio
+          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">오디오 포함</span>`
+          : '';
+        return `
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div id="archiveTitleDisplay-${item.id}">
+                  <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(item.title)}${audioBadge}</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(dt)} · 질의 ${qaCnt}건 · 요구자료 ${reqCnt}건</p>
+                </div>
+                <div id="archiveRenameRow-${item.id}" class="hidden flex items-center gap-1.5 mt-1">
+                  <input id="archiveRenameInput-${item.id}" type="text" value="${escapeHtml(item.title)}"
+                    onkeydown="if(event.key==='Enter'){confirmRenameArchiveItem('${item.id}');}else if(event.key==='Escape'){cancelRenameArchiveItem('${item.id}');}"
+                    class="flex-1 min-w-0 px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <button onclick="confirmRenameArchiveItem('${item.id}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white whitespace-nowrap">저장</button>
+                  <button onclick="cancelRenameArchiveItem('${item.id}')" class="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-[11px] font-semibold text-slate-700 whitespace-nowrap">취소</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                ${item.hasAudio ? `
+                  <button onclick="playArchiveAudio('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-semibold text-indigo-700">오디오 듣기</button>
+                  <button onclick="downloadArchiveAudio('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-semibold text-emerald-700">오디오 저장</button>
+                ` : ''}
+                <button onclick="renameArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700">이름 변경</button>
+                <button onclick="loadArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white">불러오기</button>
+                <button onclick="deleteArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-600">삭제</button>
+              </div>
+            </div>
+            <div id="archiveAudioPlayerWrap-${item.id}" class="hidden pt-1"></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function playArchiveAudio(id) {
+      const wrap = document.getElementById(`archiveAudioPlayerWrap-${id}`);
+      if (!wrap) return;
+      if (!wrap.classList.contains('hidden')) {
+        wrap.innerHTML = '';
+        wrap.classList.add('hidden');
+        if (archiveAudioUrls[id]) {
+          try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
+          delete archiveAudioUrls[id];
+        }
+        return;
+      }
+      const record = await getArchiveAudio(id);
+      if (!record || !record.blob) {
+        showToast('저장된 오디오 파일을 찾을 수 없습니다.', 'error');
+        return;
+      }
+      if (archiveAudioUrls[id]) {
+        try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
+      }
+      const url = URL.createObjectURL(record.blob);
+      archiveAudioUrls[id] = url;
+      wrap.innerHTML = `<audio controls autoplay class="w-full h-9 rounded-lg" src="${url}"></audio>`;
+      wrap.classList.remove('hidden');
+    }
+
+    async function downloadArchiveAudio(id) {
+      const record = await getArchiveAudio(id);
+      if (!record || !record.blob) {
+        showToast('저장된 오디오 파일을 찾을 수 없습니다.', 'error');
+        return;
+      }
+      const url = URL.createObjectURL(record.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const base = (record.filename || '순천시의회_녹음').replace(/\.[^/.]+$/, '');
+      a.download = `${base}.m4a`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`오디오 파일(${a.download})이 저장되었습니다.`, 'success');
+    }
+
+    function renameArchiveItem(id) {
+      const displayEl = document.getElementById(`archiveTitleDisplay-${id}`);
+      const rowEl = document.getElementById(`archiveRenameRow-${id}`);
+      const inputEl = document.getElementById(`archiveRenameInput-${id}`);
+      if (displayEl && rowEl && inputEl) {
+        displayEl.classList.add('hidden');
+        rowEl.classList.remove('hidden');
+        inputEl.focus();
+        inputEl.select();
+      }
+    }
+
+    function confirmRenameArchiveItem(id) {
+      const target = state.archives.find(a => a.id === id);
+      const inputEl = document.getElementById(`archiveRenameInput-${id}`);
+      const newTitle = (inputEl?.value || '').trim();
+      if (!target || !newTitle) {
+        showToast('저장할 이름을 입력해 주세요.', 'error');
+        return;
+      }
+      target.title = newTitle;
+      saveArchivesToStorage();
+      renderArchiveList();
+      showToast('아카이브 이름이 변경되었습니다.', 'success');
+    }
+
+    function cancelRenameArchiveItem(id) {
+      const displayEl = document.getElementById(`archiveTitleDisplay-${id}`);
+      const rowEl = document.getElementById(`archiveRenameRow-${id}`);
+      if (displayEl && rowEl) {
+        rowEl.classList.add('hidden');
+        displayEl.classList.remove('hidden');
+      }
+    }
+
+    async function loadArchiveItem(id) {
+      const target = state.archives.find(a => a.id === id);
+      if (!target) return;
+      state.data = JSON.parse(JSON.stringify(target.data));
+      if (target.hasAudio) {
+        const record = await getArchiveAudio(id);
+        if (record && record.blob) {
+          setLastRecordedAudio(record.blob, record.filename || target.audioFilename || '순천시의회_녹음.m4a');
+        }
+      }
+      populateFilterSelect();
+      updateStats();
+      renderActiveTab();
+      closeArchiveModal();
+      showToast(`"${target.title}" 회의록을 불러왔습니다.`, 'success');
+    }
+
+    async function deleteArchiveItem(id) {
+      state.archives = state.archives.filter(a => a.id !== id);
+      saveArchivesToStorage();
+      await deleteArchiveAudio(id);
+      renderArchiveList();
+      showToast('아카이브 항목이 삭제되었습니다.', 'info');
+    }
+
+    // =========================================================================
+    // 9. 엑셀 (.xlsx), 한글 호환 (.hwpx), PDF (.pdf) 통합/개별 내보내기
+    // =========================================================================
+    function getExportFilenamePrefix(section) {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const map = {
+        all: `순천시의회_통합회의록_${dateStr}`,
+        transcript: `순천시의회_전체회의록_${dateStr}`,
+        qa: `순천시의회_질의답변_${dateStr}`,
+        requests: `순천시의회_요구자료_${dateStr}`
+      };
+      return map[section] || map.all;
+    }
+
+    function exportToExcel(section = 'all') {
+      if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
+      const wb = XLSX.utils.book_new();
+
+      if (section === 'all' || section === 'transcript') {
+        const trRows = (state.data.transcript || []).map(t => ({
+          '시간': t.timestamp || '',
+          '발언자': t.speaker || '',
+          '역할': t.role || '',
+          '발언 내용': t.content || ''
+        }));
+        const trWs = XLSX.utils.json_to_sheet(trRows);
+        trWs['!cols'] = [{ wch: 10 }, { wch: 22 }, { wch: 10 }, { wch: 90 }];
+        XLSX.utils.book_append_sheet(wb, trWs, '전체회의록');
+      }
+
+      if (section === 'all' || section === 'qa') {
+        const matchedPairs = buildMatchedQAPairs(state.data.inquiries || [], state.data.answers || []);
+        const qaRows = matchedPairs.map(({ inq, ans }) => ({
+          '질의 의원': inq.councilor || '',
+          '분류': inq.category || '',
+          '대상 부서': ans?.department || inq.targetDepartment || '',
+          '질의 요약': inq.summary || '',
+          '질의 상세': inq.detail || '',
+          '부서 답변 요약': ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)',
+          '조치 계획': ans?.actionPlan || ''
+        }));
+        const qaWs = XLSX.utils.json_to_sheet(qaRows);
+        qaWs['!cols'] = [
+          { wch: 20 }, { wch: 14 }, { wch: 16 },
+          { wch: 32 }, { wch: 48 }, { wch: 42 }, { wch: 36 }
+        ];
+        XLSX.utils.book_append_sheet(wb, qaWs, '질의및답변');
+      }
+
+      if (section === 'all' || section === 'requests') {
+        const reqRows = (state.data.materialRequests || []).map(r => ({
+          '요구 의원': r.councilor || '',
+          '제출 부서': r.department || '',
+          '요구 자료명': r.documentName || '',
+          '세부 내용/범위': r.detailScope || '',
+          '제출 기한': r.deadline || ''
+        }));
+        const reqWs = XLSX.utils.json_to_sheet(reqRows);
+        reqWs['!cols'] = [{ wch: 20 }, { wch: 18 }, { wch: 34 }, { wch: 44 }, { wch: 16 }];
+        XLSX.utils.book_append_sheet(wb, reqWs, '요구자료목록');
+      }
+
+      XLSX.writeFile(wb, `${getExportFilenamePrefix(section)}.xlsx`);
+      showToast('엑셀(.xlsx) 파일이 다운로드되었습니다.', 'success');
+    }
+
+    function buildReportHtml(section = 'all') {
+      const inquiries = state.data.inquiries || [];
+      const answers = state.data.answers || [];
+      const requests = state.data.materialRequests || [];
+      const transcript = state.data.transcript || [];
+      const sectionTitleMap = {
+        all: '통합 회의록 분석 보고서',
+        transcript: '전체 회의록 (전문)',
+        qa: '질의 및 답변 (Q&A)',
+        requests: '의원 요구자료 목록'
+      };
+
+      let body = `
+        <div style="border-bottom:3px solid #132944;padding-bottom:10px;margin-bottom:18px;">
+          <h1 style="font-size:20px;font-weight:bold;color:#132944;margin:0 0 4px 0;">순천시의회 ${sectionTitleMap[section] || sectionTitleMap.all}</h1>
+          <p style="font-size:11px;color:#64748b;margin:0;">출력일시: ${new Date().toLocaleString('ko-KR')}</p>
+        </div>
+      `;
+
+      if (section === 'all' || section === 'transcript') {
+        body += `
+          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">전체 회의록 (전문)</h2>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+            <thead style="display:table-header-group;">
+              <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:58px;text-align:center;">시간</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:115px;text-align:center;">발언자</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">발언 내용</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${transcript.map((t, i) => `
+                <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
+                  <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(t.timestamp || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(t.speaker || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 8px;white-space:pre-wrap;color:#1e293b;">${escapeHtml(t.content || '')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      if (section === 'all' || section === 'qa') {
+        const matchedPairs = buildMatchedQAPairs(inquiries, answers);
+        body += `
+          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">질의 및 답변 (Q&A)</h2>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+            <thead style="display:table-header-group;">
+              <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:95px;text-align:center;">질의 의원</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">대상 부서</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">질의 내용</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">부서 답변 및 조치 계획</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${matchedPairs.map(({ inq, ans }, i) => `
+                <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
+                  <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(inq.councilor || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(ans?.department || inq.targetDepartment || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(inq.summary || '')}</strong>${inq.detail ? `<br/><span style="color:#475569;">${escapeHtml(inq.detail)}</span>` : ''}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</strong>${ans?.actionPlan ? `<br/><span style="color:#047857;font-weight:bold;">조치 계획:</span> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span>` : ''}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      if (section === 'all' || section === 'requests') {
+        body += `
+          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">의원 요구자료 목록</h2>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+            <thead style="display:table-header-group;">
+              <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:95px;text-align:center;">요구 의원</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">제출 부서</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 8px;width:150px;text-align:left;">요구 자료명</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">세부 내용 / 범위</th>
+                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:75px;text-align:center;">제출 기한</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${requests.map((r, i) => `
+                <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
+                  <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(r.councilor || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(r.department || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 8px;font-weight:bold;vertical-align:top;color:#1e293b;">${escapeHtml(r.documentName || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#475569;">${escapeHtml(r.detailScope || '-')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(r.deadline || '-')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      return body;
+    }
+
+    function exportToHwpx(section = 'all') {
+      if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
+      isSaving = true;
+      try {
+        const htmlContent = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>순천시의회 회의록</title></head><body style="font-family:'Malgun Gothic','맑은 고딕',sans-serif;padding:20px;">${buildReportHtml(section)}</body></html>`;
+        const blob = new Blob(['\ufeff' + htmlContent], { type: 'application/x-hwpx;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${getExportFilenamePrefix(section)}.hwpx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('한글(.hwpx) 파일이 다운로드되었습니다.', 'success');
+      } catch (e) {
+        console.error(e);
+        showToast('한글 파일 생성 중 오류가 발생했습니다.', 'error');
+      } finally {
+        isSaving = false;
+      }
+    }
+
+    async function exportToPDF(section = 'all') {
+      if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
+      const title = getExportFilenamePrefix(section);
+      const reportHtml = buildReportHtml(section);
+
+      const printHtml = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Inter', sans-serif;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      word-break: break-word;
+    }
+    thead { display: table-header-group; }
+    tr {
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+    h2 {
+      page-break-after: avoid !important;
+      break-after: avoid !important;
+    }
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      background: #132944;
+      color: #ffffff;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+    .print-toolbar button {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .print-toolbar button:hover { background: #1d4ed8; }
+    .report-wrap { padding: 0 8px 20px; }
+    @media print {
+      .print-toolbar { display: none !important; }
+      .report-wrap { padding: 0 !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <span>인쇄 대화상자에서 <b>대상 → PDF로 저장</b>을 선택하세요.</span>
+    <button onclick="window.print()">인쇄 / PDF 저장</button>
+  </div>
+  <div class="report-wrap">${reportHtml}</div>
+  <script>
+    window.addEventListener('load', () => {
+      setTimeout(() => { window.print(); }, 250);
+    });
+  <\/script>
+</body>
+</html>`;
+
+      const win = window.open('', '_blank');
+      if (!win) {
+        showToast('팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.', 'error');
+        return;
+      }
+      win.document.open();
+      win.document.write(printHtml);
+      win.document.close();
+      showToast('인쇄 미리보기 창이 열렸습니다. "PDF로 저장"을 선택해 주세요.', 'success');
+    }
+
+    // =========================================================================
+    // 10. 유틸리티
+    // =========================================================================
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showLoading(title, desc) {
+      document.getElementById('loadingTitle').textContent = title;
+      document.getElementById('loadingDesc').textContent = desc;
+      document.getElementById('loadingOverlay').classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      document.getElementById('loadingOverlay').classList.add('hidden');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-navy-900 text-white'
+      };
+      const toast = document.createElement('div');
+      toast.className = `px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg pointer-events-auto transition-opacity ${colors[type] || colors.info}`;
+      toast.textContent = msg;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+  </script>
+</body>
+</html>
