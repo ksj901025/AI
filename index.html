@@ -87,6 +87,25 @@
           수정됨 (미저장)
         </span>
 
+        <div class="flex items-center gap-1">
+          <button id="undoBtn" onclick="undoLastChange()" disabled title="실행 취소 (Ctrl+Z / Cmd+Z)"
+            class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1 transition">
+            <svg class="w-3.5 h-3.5 text-sky-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+            </svg>
+            <span class="hidden sm:inline">실행 취소</span>
+            <span id="undoCountBadge" class="hidden ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-sky-500/30 text-sky-100 font-extrabold">0</span>
+          </button>
+          <button id="redoBtn" onclick="redoLastChange()" disabled title="다시 실행 (Ctrl+Y / Ctrl+Shift+Z)"
+            class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1 transition">
+            <svg class="w-3.5 h-3.5 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3" />
+            </svg>
+            <span class="hidden sm:inline">다시 실행</span>
+            <span id="redoCountBadge" class="hidden ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-emerald-500/30 text-emerald-100 font-extrabold">0</span>
+          </button>
+        </div>
+
         <button id="darkModeBtn" onclick="toggleDarkMode()" title="다크모드 전환"
           class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
           <svg id="darkModeIconMoon" class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -525,6 +544,41 @@
     </div>
   </div>
 
+  <!-- 부서 선택 합치기(병합) 모달 -->
+  <div id="deptMergeModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-extrabold">선택한 부서 합치기</h2>
+          <p class="text-[11px] text-emerald-200 mt-0.5">현재 필터와 무관하게 <b>전체 데이터 기준</b>으로 체크한 부서를 이동합니다.</p>
+        </div>
+        <button type="button" onclick="closeDeptMergeModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 space-y-3 overflow-y-auto flex-1">
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+          <p class="text-[11px] text-emerald-800 font-semibold">합쳐질 대상 부서</p>
+          <p id="deptMergeTargetName" class="text-sm font-extrabold text-emerald-900 mt-0.5">-</p>
+        </div>
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-bold text-slate-700">가져올 부서 선택</p>
+          <div class="flex items-center gap-1.5 text-[11px]">
+            <button type="button" onclick="toggleAllDeptMergeCheckboxes(true)" class="text-blue-600 hover:underline font-semibold">전체 선택</button>
+            <span class="text-slate-300">|</span>
+            <button type="button" onclick="toggleAllDeptMergeCheckboxes(false)" class="text-slate-500 hover:underline font-semibold">전체 해제</button>
+          </div>
+        </div>
+        <div id="deptMergeSourceList" class="space-y-1.5"></div>
+        <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-relaxed">
+          선택하지 않은 부서는 변경되지 않으며, 합친 뒤에도 상단 <b>실행 취소(Ctrl+Z)</b>로 복구할 수 있습니다.
+        </p>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button type="button" onclick="closeDeptMergeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-100">취소</button>
+        <button type="button" onclick="confirmDeptMerge()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">선택한 부서 합치기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 의원·부서 자동완성 데이터리스트 -->
   <datalist id="rosterDatalist"></datalist>
 
@@ -604,11 +658,116 @@
       activeTab: 'transcript',
       transcriptViewMode: 'byDept', // 'byDept' (부서별 보기, 기본) | 'chronological' (시간순 전체 보기)
       qaViewMode: 'dept_councilor', // 'dept_councilor' (부서별 -> 의원별, 기본) | 'department' (부서별) | 'councilor' (의원별)
-      requestsViewMode: 'list', // 'list' (목록 편집 보기) | 'grouped' (부서별 묶어 보기)
+      requestsViewMode: 'grouped', // 'grouped' (부서별 묶어 보기, 기본) | 'list' (목록 편집 보기)
       data: null,
       archives: [],
       isDirty: false
     };
+
+    // =========================================================================
+    // 실행 취소(Undo) / 다시 실행(Redo) 히스토리 관리
+    // =========================================================================
+    const MAX_HISTORY_STEPS = 30;
+    let undoStack = [];
+    let redoStack = [];
+
+    function cloneStateData(data) {
+      return data ? JSON.parse(JSON.stringify(data)) : null;
+    }
+
+    function updateHistoryButtons() {
+      const undoBtn = document.getElementById('undoBtn');
+      const undoBadge = document.getElementById('undoCountBadge');
+      const redoBtn = document.getElementById('redoBtn');
+      const redoBadge = document.getElementById('redoCountBadge');
+      if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+      if (undoBadge) {
+        undoBadge.textContent = String(undoStack.length);
+        undoBadge.classList.toggle('hidden', undoStack.length === 0);
+      }
+      if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+      if (redoBadge) {
+        redoBadge.textContent = String(redoStack.length);
+        redoBadge.classList.toggle('hidden', redoStack.length === 0);
+      }
+    }
+
+    function pushUndoSnapshot(label = '편집') {
+      if (!state.data) return;
+      undoStack.push({
+        label,
+        data: cloneStateData(state.data),
+        isDirty: state.isDirty
+      });
+      if (undoStack.length > MAX_HISTORY_STEPS) {
+        undoStack.shift();
+      }
+      redoStack = [];
+      updateHistoryButtons();
+    }
+
+    function clearUndoHistory() {
+      undoStack = [];
+      redoStack = [];
+      updateHistoryButtons();
+    }
+
+    function undoLastChange() {
+      if (undoStack.length === 0) {
+        showToast('실행 취소할 변경 내역이 없습니다.', 'info');
+        return;
+      }
+      const prev = undoStack.pop();
+      redoStack.push({
+        label: prev.label,
+        data: cloneStateData(state.data),
+        isDirty: state.isDirty
+      });
+      state.data = prev.data;
+      setDirtyState(prev.isDirty || undoStack.length > 0);
+      populateFilterSelect(true);
+      updateStats();
+      renderActiveTab();
+      updateHistoryButtons();
+      showToast(`실행 취소 완료: ${prev.label}`, 'info');
+    }
+
+    function redoLastChange() {
+      if (redoStack.length === 0) {
+        showToast('다시 실행할 변경 내역이 없습니다.', 'info');
+        return;
+      }
+      const next = redoStack.pop();
+      undoStack.push({
+        label: next.label,
+        data: cloneStateData(state.data),
+        isDirty: state.isDirty
+      });
+      state.data = next.data;
+      setDirtyState(true);
+      populateFilterSelect(true);
+      updateStats();
+      renderActiveTab();
+      updateHistoryButtons();
+      showToast(`다시 실행 완료: ${next.label}`, 'info');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
+        return;
+      }
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoLastChange();
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault();
+        redoLastChange();
+      }
+    });
 
     // 오디오 캡처, 분석, 저장 상태 변수
     let mediaRecorder = null;
@@ -1530,6 +1689,15 @@
           }
         };
 
+        if (
+          (Array.isArray(parsed.transcript) && parsed.transcript.length > 0) ||
+          (Array.isArray(parsed.inquiries) && parsed.inquiries.length > 0) ||
+          (Array.isArray(parsed.answers) && parsed.answers.length > 0) ||
+          (Array.isArray(parsed.materialRequests) && parsed.materialRequests.length > 0)
+        ) {
+          pushUndoSnapshot(`실시간 청크 #${chunkNum} 누적`);
+        }
+
         appendTranscriptUnique(state.data.transcript, parsed.transcript);
         appendUnique(state.data.inquiries, parsed.inquiries, (i) => `${normText(i?.councilor)}|${normText(i?.summary)}`);
         appendUnique(state.data.answers, parsed.answers, (a) => `${normText(a?.councilor)}|${normText(a?.department)}|${normText(a?.summary)}`);
@@ -1696,6 +1864,7 @@
         }
 
         state.data = parsed;
+        clearUndoHistory();
         setDirtyState(true);
         populateFilterSelect(false);
         updateStats();
@@ -2077,6 +2246,7 @@ ${state.departments.join(', ')}
       const trimmed = String(newSpeaker || '').trim();
       if (!trimmed || list[index].speaker === trimmed) return;
       const prevSpeaker = list[index].speaker;
+      pushUndoSnapshot('발언자명 수정');
       list[index].speaker = trimmed;
       setDirtyState(true);
       populateFilterSelect(true, prevSpeaker, trimmed);
@@ -2084,56 +2254,200 @@ ${state.departments.join(', ')}
       showToast(`발언자명이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
     }
 
-    function unifyAllDepartments(targetDept) {
+    let pendingMergeTargetDept = '';
+
+    function collectDeptCounts() {
+      const counts = new Map();
+      const ensure = (rawDept) => {
+        const name = String(rawDept || '').trim() || '부서 미지정';
+        if (!counts.has(name)) {
+          counts.set(name, { transcript: 0, inquiries: 0, answers: 0, requests: 0, total: 0 });
+        }
+        return counts.get(name);
+      };
+
+      const trList = Array.isArray(state.data?.transcript) ? state.data.transcript : [];
+      const resolvedDepts = resolveTranscriptDepartments(trList);
+      resolvedDepts.forEach(d => {
+        const st = ensure(d);
+        st.transcript++;
+        st.total++;
+      });
+
+      (Array.isArray(state.data?.inquiries) ? state.data.inquiries : []).forEach(item => {
+        if (!item) return;
+        const st = ensure(item.targetDepartment);
+        st.inquiries++;
+        st.total++;
+      });
+
+      (Array.isArray(state.data?.answers) ? state.data.answers : []).forEach(item => {
+        if (!item) return;
+        const st = ensure(item.department);
+        st.answers++;
+        st.total++;
+      });
+
+      (Array.isArray(state.data?.materialRequests) ? state.data.materialRequests : []).forEach(item => {
+        if (!item) return;
+        const st = ensure(item.department);
+        st.requests++;
+        st.total++;
+      });
+
+      return counts;
+    }
+
+    function openDeptMergeModal(targetDept) {
       const dept = String(targetDept || '').trim();
       if (!dept || dept === '부서 미지정' || !state.data) return;
 
-      if (Array.isArray(state.data.transcript)) {
-        state.data.transcript = state.data.transcript.map(item => ({
-          ...item,
-          department: dept
-        }));
-      }
-      if (Array.isArray(state.data.inquiries)) {
-        state.data.inquiries = state.data.inquiries.map(item => ({
-          ...item,
-          targetDepartment: dept
-        }));
-      }
-      if (Array.isArray(state.data.answers)) {
-        state.data.answers = state.data.answers.map(item => ({
-          ...item,
-          department: dept
-        }));
-      }
-      if (Array.isArray(state.data.materialRequests)) {
-        state.data.materialRequests = state.data.materialRequests.map(item => ({
-          ...item,
-          department: dept
-        }));
+      const counts = collectDeptCounts();
+      const sourceEntries = Array.from(counts.entries())
+        .filter(([name]) => name !== dept)
+        .sort((a, b) => compareByDeptOrder(a[0], b[0]));
+
+      if (sourceEntries.length === 0) {
+        showToast('합칠 수 있는 다른 부서가 없습니다.', 'info');
+        return;
       }
 
+      pendingMergeTargetDept = dept;
+      const targetEl = document.getElementById('deptMergeTargetName');
+      const listEl = document.getElementById('deptMergeSourceList');
+      if (targetEl) targetEl.textContent = dept;
+
+      if (listEl) {
+        listEl.innerHTML = sourceEntries.map(([name, st]) => {
+          const detailParts = [];
+          if (st.transcript > 0) detailParts.push(`발언 ${st.transcript}`);
+          if (st.inquiries > 0) detailParts.push(`질의 ${st.inquiries}`);
+          if (st.answers > 0) detailParts.push(`답변 ${st.answers}`);
+          if (st.requests > 0) detailParts.push(`요구자료 ${st.requests}`);
+          const detailText = detailParts.join(' · ');
+          const checkedAttr = (name === '부서 미지정' || name === '의회사무국') ? 'checked' : '';
+          return `
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/60 cursor-pointer transition">
+              <input type="checkbox" class="dept-merge-checkbox w-4 h-4 mt-0.5 accent-emerald-600 rounded shrink-0" value="${escapeHtml(name)}" ${checkedAttr} />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(name)}</span>
+                  <span class="text-[11px] font-bold text-blue-700 shrink-0">${st.total}건</span>
+                </div>
+                <p class="text-[10px] text-slate-500 mt-0.5">${escapeHtml(detailText)}</p>
+              </div>
+            </label>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('deptMergeModal')?.classList.remove('hidden');
+    }
+
+    function closeDeptMergeModal() {
+      pendingMergeTargetDept = '';
+      document.getElementById('deptMergeModal')?.classList.add('hidden');
+    }
+
+    function toggleAllDeptMergeCheckboxes(checked) {
+      document.querySelectorAll('.dept-merge-checkbox').forEach(cb => {
+        cb.checked = Boolean(checked);
+      });
+    }
+
+    function confirmDeptMerge() {
+      const targetDept = pendingMergeTargetDept;
+      if (!targetDept || !state.data) return;
+
+      const selectedSources = Array.from(document.querySelectorAll('.dept-merge-checkbox:checked'))
+        .map(cb => String(cb.value || '').trim())
+        .filter(Boolean);
+
+      if (selectedSources.length === 0) {
+        showToast('합칠 부서를 1개 이상 선택해 주세요.', 'error');
+        return;
+      }
+
+      const sourceSet = new Set(selectedSources);
+      let movedTr = 0, movedInq = 0, movedAns = 0, movedReq = 0;
+
+      const trList = Array.isArray(state.data.transcript) ? state.data.transcript : [];
+      const resolvedDepts = resolveTranscriptDepartments(trList);
+
+      pushUndoSnapshot(`부서 선택 합치기 (${selectedSources.join(', ')} → ${targetDept})`);
+
+      if (Array.isArray(state.data.transcript)) {
+        state.data.transcript = state.data.transcript.map((item, idx) => {
+          const curDept = resolvedDepts[idx] || '부서 미지정';
+          if (sourceSet.has(curDept)) {
+            movedTr++;
+            return { ...item, department: targetDept };
+          }
+          return item;
+        });
+      }
+
+      if (Array.isArray(state.data.inquiries)) {
+        state.data.inquiries = state.data.inquiries.map(item => {
+          if (!item) return item;
+          const curDept = String(item.targetDepartment || '').trim() || '부서 미지정';
+          if (sourceSet.has(curDept)) {
+            movedInq++;
+            return { ...item, targetDepartment: targetDept };
+          }
+          return item;
+        });
+      }
+
+      if (Array.isArray(state.data.answers)) {
+        state.data.answers = state.data.answers.map(item => {
+          if (!item) return item;
+          const curDept = String(item.department || '').trim() || '부서 미지정';
+          if (sourceSet.has(curDept)) {
+            movedAns++;
+            return { ...item, department: targetDept };
+          }
+          return item;
+        });
+      }
+
+      if (Array.isArray(state.data.materialRequests)) {
+        state.data.materialRequests = state.data.materialRequests.map(item => {
+          if (!item) return item;
+          const curDept = String(item.department || '').trim() || '부서 미지정';
+          if (sourceSet.has(curDept)) {
+            movedReq++;
+            return { ...item, department: targetDept };
+          }
+          return item;
+        });
+      }
+
+      closeDeptMergeModal();
       setDirtyState(true);
       populateFilterSelect(false);
       renderActiveTab();
-      showToast(`전체 회의록·Q&A·요구자료의 부서를 "${dept}"(으)로 일괄 통일했습니다.`, 'success');
+      showToast(
+        `"${selectedSources.join(', ')}" → "${targetDept}" 합치기 완료 (발언 ${movedTr}·질의 ${movedInq}·답변 ${movedAns}·요구자료 ${movedReq}건)`,
+        'success'
+      );
     }
 
     function buildDeptOrderButtons(deptName, idx, total) {
       if (!deptName || deptName === '부서 미지정' || total <= 1) return '';
-      const escapedDept = escapeHtml(deptName).replace(/'/g, "\\'");
+      const escapedDept = escapeHtml(deptName);
       const isFirst = idx === 0;
       const isLast = idx === total - 1;
       return `
         <div class="inline-flex items-center gap-1 mr-1">
-          <button type="button" title="모든 항목을 이 부서로 통일"
-            onclick="unifyAllDepartments('${escapedDept}')"
-            class="px-2 py-0.5 rounded bg-emerald-500/80 hover:bg-emerald-500 text-white text-[10px] font-bold leading-none transition mr-0.5">이 부서로 통일</button>
+          <button type="button" title="다른 부서들을 선택해 이 부서로 합치기"
+            data-dept="${escapedDept}" onclick="openDeptMergeModal(this.dataset.dept)"
+            class="px-2 py-0.5 rounded bg-emerald-500/80 hover:bg-emerald-500 text-white text-[10px] font-bold leading-none transition mr-0.5">부서 합치기</button>
           <button type="button" title="부서 위로 이동" ${isFirst ? 'disabled' : ''}
-            onclick="moveDepartmentOrder('${escapedDept}', 'up')"
+            data-dept="${escapedDept}" onclick="moveDepartmentOrder(this.dataset.dept, 'up')"
             class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">▲</button>
           <button type="button" title="부서 아래로 이동" ${isLast ? 'disabled' : ''}
-            onclick="moveDepartmentOrder('${escapedDept}', 'down')"
+            data-dept="${escapedDept}" onclick="moveDepartmentOrder(this.dataset.dept, 'down')"
             class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">▼</button>
         </div>
       `;
@@ -2145,6 +2459,7 @@ ${state.departments.join(', ')}
       const trimmed = String(newDept || '').trim();
       const prevDept = list[index].department || '';
       if (prevDept === trimmed) return;
+      pushUndoSnapshot('부서명 수정');
       list[index].department = trimmed;
       setDirtyState(true);
       populateFilterSelect(true, prevDept, trimmed);
@@ -2195,6 +2510,7 @@ ${state.departments.join(', ')}
       const ans = origAnsIdx >= 0 ? answers[origAnsIdx] : null;
       if (!inq && !ans) return;
 
+      pushUndoSnapshot(`Q&A ${field === 'councilor' ? '의원명' : '부서명'} 수정`);
       let prevVal = '';
       if (field === 'councilor') {
         prevVal = inq?.councilor || ans?.councilor || '';
@@ -2220,6 +2536,7 @@ ${state.departments.join(', ')}
       if (!trimmed) return;
       const prevVal = answers[origAnswerIndex][field] || '';
       if (prevVal === trimmed) return;
+      pushUndoSnapshot(`미매칭 답변 ${field === 'councilor' ? '의원명' : '부서명'} 수정`);
       answers[origAnswerIndex][field] = trimmed;
       setDirtyState(true);
       populateFilterSelect(true, prevVal, trimmed);
@@ -2231,6 +2548,7 @@ ${state.departments.join(', ')}
       const list = state.data?.materialRequests;
       if (!Array.isArray(list) || !list[index]) return;
       if (field === 'verified') {
+        pushUndoSnapshot('요구자료 검수 체크');
         list[index].verified = Boolean(newValue);
         setDirtyState(true);
         renderActiveTab();
@@ -2239,6 +2557,7 @@ ${state.departments.join(', ')}
       const trimmed = String(newValue ?? '').trim();
       const prevVal = String(list[index][field] ?? '');
       if (prevVal === trimmed) return;
+      pushUndoSnapshot('요구자료 수정');
       list[index][field] = trimmed;
       setDirtyState(true);
       if (field === 'councilor' || field === 'department') {
@@ -2260,6 +2579,7 @@ ${state.departments.join(', ')}
         state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
       }
       if (!Array.isArray(state.data.materialRequests)) state.data.materialRequests = [];
+      pushUndoSnapshot('요구자료 행 추가');
       state.data.materialRequests.push({
         councilor: '',
         department: '',
@@ -2277,6 +2597,7 @@ ${state.departments.join(', ')}
     function deleteMaterialRequestRow(index) {
       const list = state.data?.materialRequests;
       if (!Array.isArray(list) || !list[index]) return;
+      pushUndoSnapshot('요구자료 행 삭제');
       list.splice(index, 1);
       setDirtyState(true);
       populateFilterSelect(true);
@@ -2428,7 +2749,7 @@ ${state.departments.join(', ')}
           ${sortedDeptCounts.map(([dept, count]) => {
             const isActive = filter === dept;
             return `
-              <button onclick="filterByDepartmentChip('${escapeHtml(dept).replace(/'/g, "\\'")}')"
+              <button data-dept="${escapeHtml(dept)}" onclick="filterByDepartmentChip(this.dataset.dept)"
                 class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
                 ${escapeHtml(dept)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${count}건</span>
               </button>
@@ -2561,7 +2882,7 @@ ${state.departments.join(', ')}
           ${sortedChipStats.map(([label, count]) => {
             const isActive = filter === label;
             return `
-              <button onclick="filterByDepartmentChip('${escapeHtml(label).replace(/'/g, "\\'")}')"
+              <button data-dept="${escapeHtml(label)}" onclick="filterByDepartmentChip(this.dataset.dept)"
                 class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
                 ${escapeHtml(label)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${count}건</span>
               </button>
@@ -2756,7 +3077,7 @@ ${state.departments.join(', ')}
           ${sortedDeptStats.map(([dept, st]) => {
             const isActive = filter === dept;
             return `
-              <button onclick="filterByDepartmentChip('${escapeHtml(dept).replace(/'/g, "\\'")}')"
+              <button data-dept="${escapeHtml(dept)}" onclick="filterByDepartmentChip(this.dataset.dept)"
                 class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
                 ${escapeHtml(dept)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${st.total}건</span>
                 <span class="${isActive ? 'text-blue-100' : 'text-slate-400'} text-[10px]">(확인 ${st.verified}/${st.total})</span>
@@ -2766,7 +3087,7 @@ ${state.departments.join(', ')}
         </div>
       ` : '';
 
-      const viewMode = state.requestsViewMode || 'list';
+      const viewMode = state.requestsViewMode || 'grouped';
       const toolbar = `
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div class="text-xs text-slate-600 font-semibold">
@@ -2774,13 +3095,13 @@ ${state.departments.join(', ')}
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
             <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px]">
-              <button onclick="setRequestsViewMode('list')"
-                class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'list' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
-                목록 편집 보기
-              </button>
               <button onclick="setRequestsViewMode('grouped')"
                 class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'grouped' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
                 부서별 묶어 보기
+              </button>
+              <button onclick="setRequestsViewMode('list')"
+                class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'list' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+                목록 편집 보기
               </button>
             </div>
             <button onclick="addMaterialRequestRow()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
@@ -3340,6 +3661,7 @@ ${state.departments.join(', ')}
       const target = state.archives.find(a => a.id === id);
       if (!target) return;
       state.data = JSON.parse(JSON.stringify(target.data));
+      clearUndoHistory();
       setDirtyState(false);
       if (target.hasAudio) {
         const record = await getArchiveAudio(id);
@@ -3357,6 +3679,10 @@ ${state.departments.join(', ')}
     function mergeArchiveItem(id) {
       const target = state.archives.find(a => a.id === id);
       if (!target || !target.data) return;
+
+      if (state.data) {
+        pushUndoSnapshot(`아카이브 병합 (${target.title})`);
+      }
 
       if (!state.data) {
         state.data = JSON.parse(JSON.stringify(target.data));
