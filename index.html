@@ -402,7 +402,7 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-navy-900">순천시 집행부 부서명 (읍면동 제외 · 쉼표 또는 줄바꿈 구분)</label>
-            <span id="departmentCountLabel" class="text-[11px] text-emerald-600 font-bold">65개 부서</span>
+            <span id="departmentCountLabel" class="text-[11px] text-emerald-600 font-bold">66개 부서</span>
           </div>
           <textarea id="departmentTextarea" rows="6" class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono leading-relaxed"></textarea>
         </div>
@@ -485,7 +485,7 @@
     // =========================================================================
     // 1. 기본 데이터 및 버전 관리
     // =========================================================================
-    const ROSTER_VERSION = '2026-12-v11';
+    const ROSTER_VERSION = '2026-12-v13';
     const ARCHIVE_STORAGE_KEY = 'suncheon_council_archives_v1';
     const ROSTER_STORAGE_KEY = 'suncheon_council_roster_v1';
     const API_KEY_STORAGE_KEY = 'suncheon_council_gemini_api_key';
@@ -494,24 +494,24 @@
 
     const DEFAULT_COUNCILORS = [
       '유영철(의장)',
-      '이향기(행자위/부의장)',
+      '이향기(부의장/행자위)',
       '이현재(운영위원장/행자위)',
       '장경원(행자위원장)',
-      '주우성(행자위 부위원장/운영위/예결위)',
+      '주우성(행자위부위원장/운영위/예결위)',
       '이영란(행자위)',
       '최미희(행자위)',
       '김미영(행자위/예결위)',
       '이재현(행자위/예결위)',
       '정광현(문경위원장)',
-      '김성하(문경위 부위원장/운영위/예결위)',
+      '김성하(문경위부위원장/운영위/예결위)',
       '이복남(문경위)',
       '우성원(문경위)',
       '노금희(문경위)',
-      '정영근(문경위/운영위 부위원장/예결위)',
+      '정영근(문경위/운영위부위원장/예결위)',
       '정수진(문경위)',
-      '김재진(문경위/운영위/예결위 부위원장)',
+      '김재진(문경위/운영위/예결위부위원장)',
       '양동진(도건위원장)',
-      '한정민(도건위 부위원장/운영위/예결위)',
+      '한정민(도건위부위원장/운영위/예결위)',
       '정홍준(도건위)',
       '신화철(도건위/예결위원장)',
       '서선란(도건위)',
@@ -521,7 +521,7 @@
     ];
 
     const DEFAULT_DEPARTMENTS = [
-      '시민주권담당관', '비서실', '감사실', '홍보실',
+      '의회사무국', '시민주권담당관', '비서실', '감사실', '홍보실',
       '총무과', '자치행정과', '세정과', '징수과', '회계과', '민원행정과',
       '기획과', '예산과', '콘텐츠정책과', '도시전략과',
       '신성장산업과', '첨단산업과', '경제진흥과', '디지털정책과',
@@ -1682,8 +1682,10 @@ ${state.departments.join(', ')}
     const AUDIO_DB_NAME = 'suncheon_council_audio_db';
     const AUDIO_STORE_NAME = 'archive_audios';
     const archiveAudioUrls = {};
+    let cachedAudioDB = null;
 
     function openAudioDB() {
+      if (cachedAudioDB) return Promise.resolve(cachedAudioDB);
       return new Promise((resolve, reject) => {
         if (!window.indexedDB) {
           reject(new Error('이 브라우저는 IndexedDB를 지원하지 않습니다.'));
@@ -1696,7 +1698,11 @@ ${state.departments.join(', ')}
             db.createObjectStore(AUDIO_STORE_NAME, { keyPath: 'id' });
           }
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+          cachedAudioDB = request.result;
+          cachedAudioDB.onclose = () => { cachedAudioDB = null; };
+          resolve(cachedAudioDB);
+        };
         request.onerror = () => reject(request.error);
       });
     }
