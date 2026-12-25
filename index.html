@@ -383,9 +383,6 @@
           <button onclick="switchTab('requests')" id="tabBtn-requests" class="px-3.5 py-2 text-xs font-semibold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-700 whitespace-nowrap">
             요구자료 목록
           </button>
-          <button onclick="switchTab('deptSummary')" id="tabBtn-deptSummary" class="px-3.5 py-2 text-xs font-semibold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-700 whitespace-nowrap">
-            부서별 요약
-          </button>
         </div>
 
         <div class="flex items-center gap-2 pb-2 flex-wrap">
@@ -595,6 +592,9 @@
       councilors: [...DEFAULT_COUNCILORS],
       departments: [...DEFAULT_DEPARTMENTS],
       activeTab: 'transcript',
+      transcriptViewMode: 'byDept', // 'byDept' (부서별 보기, 기본) | 'chronological' (시간순 전체 보기)
+      qaViewMode: 'dept_councilor', // 'dept_councilor' (부서별 -> 의원별, 기본) | 'department' (부서별) | 'councilor' (의원별)
+      requestsViewMode: 'list', // 'list' (목록 편집 보기) | 'grouped' (부서별 묶어 보기)
       data: null,
       archives: [],
       isDirty: false
@@ -761,6 +761,85 @@
     // =========================================================================
     // 3. 의원·부서 명단 관리
     // =========================================================================
+    function compareByDeptOrder(deptA, deptB) {
+      const a = String(deptA || '부서 미지정').trim();
+      const b = String(deptB || '부서 미지정').trim();
+      if (a === b) return 0;
+      const orderList = Array.isArray(state.departments) ? state.departments : [];
+      const idxA = orderList.indexOf(a);
+      const idxB = orderList.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b, 'ko');
+    }
+
+    let currentVisibleDepts = [];
+
+    function moveDepartmentOrder(deptName, direction, visibleDeptList = []) {
+      const target = String(deptName || '').trim();
+      if (!target || target === '부서 미지정') return;
+      const listToUse = (Array.isArray(visibleDeptList) && visibleDeptList.length > 0)
+        ? visibleDeptList
+        : currentVisibleDepts;
+
+      if (!Array.isArray(state.departments)) state.departments = [];
+
+      // 현재 화면에 보이는 부서들 중 아직 명단에 없는 부서가 있으면 뒤에 추가
+      listToUse.forEach(d => {
+        const name = String(d || '').trim();
+        if (name && name !== '부서 미지정' && !state.departments.includes(name)) {
+          state.departments.push(name);
+        }
+      });
+      if (!state.departments.includes(target)) {
+        state.departments.push(target);
+      }
+
+      // 현재 화면에 보이는 부서 순서 기준으로 바로 위/아래 부서와 위치 교체
+      const orderedVisible = listToUse
+        .map(d => String(d || '').trim())
+        .filter(d => d && d !== '부서 미지정');
+
+      const visIdx = orderedVisible.indexOf(target);
+      if (visIdx === -1) return;
+
+      const swapVisIdx = direction === 'up' ? visIdx - 1 : visIdx + 1;
+      if (swapVisIdx < 0 || swapVisIdx >= orderedVisible.length) return;
+
+      const other = orderedVisible[swapVisIdx];
+      const idxA = state.departments.indexOf(target);
+      const idxB = state.departments.indexOf(other);
+      if (idxA === -1 || idxB === -1) return;
+
+      // 두 부서의 위치를 swap
+      const temp = state.departments[idxA];
+      state.departments[idxA] = state.departments[idxB];
+      state.departments[idxB] = temp;
+
+      saveRosterToStorage();
+      renderRosterDatalist();
+      renderActiveTab();
+      showToast(`"${target}" 순서가 ${direction === 'up' ? '위로' : '아래로'} 이동되었습니다.`, 'info');
+    }
+
+    function buildDeptOrderButtons(deptName, idx, total) {
+      if (!deptName || deptName === '부서 미지정' || total <= 1) return '';
+      const escapedDept = escapeHtml(deptName).replace(/'/g, "\\'");
+      const isFirst = idx === 0;
+      const isLast = idx === total - 1;
+      return `
+        <div class="inline-flex items-center gap-1 mr-1">
+          <button type="button" title="부서 위로 이동" ${isFirst ? 'disabled' : ''}
+            onclick="moveDepartmentOrder('${escapedDept}', 'up')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">▲</button>
+          <button type="button" title="부서 아래로 이동" ${isLast ? 'disabled' : ''}
+            onclick="moveDepartmentOrder('${escapedDept}', 'down')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">▼</button>
+        </div>
+      `;
+    }
+
     function loadRosterFromStorage() {
       try {
         const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
@@ -1824,7 +1903,7 @@ ${state.departments.join(', ')}
 {
   "summary": "회의 전체 핵심 요약",
   "transcript": [
-    { "timestamp": "00:00", "speaker": "발언자명 또는 부서명", "content": "발언 전문" }
+    { "timestamp": "00:00", "speaker": "발언자명 또는 부서명", "department": "관련 부서명(해당 시)", "content": "발언 전문" }
   ],
   "inquiries": [
     { "councilor": "의원 실명", "category": "질의 분류", "targetDepartment": "대상 부서명", "summary": "질의 주제 요약", "detail": "질의 상세 내용" }
@@ -1927,7 +2006,7 @@ ${state.departments.join(', ')}
     }
 
     // =========================================================================
-    // 7. 인라인 수정 (원본 인덱스 직접 참조로 정합성 보장), Q&A 매칭, 검수 및 요약
+    // 7. 인라인 수정 (원본 인덱스 직접 참조로 정합성 보장), Q&A 매칭, 검수 및 부서별 통합 요약
     // =========================================================================
     function updateTranscriptSpeaker(index, newSpeaker) {
       const list = state.data?.transcript;
@@ -1940,6 +2019,53 @@ ${state.departments.join(', ')}
       populateFilterSelect(true, prevSpeaker, trimmed);
       renderActiveTab();
       showToast(`발언자명이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function updateTranscriptDepartment(index, newDept) {
+      const list = state.data?.transcript;
+      if (!Array.isArray(list) || !list[index]) return;
+      const trimmed = String(newDept || '').trim();
+      const prevDept = list[index].department || '';
+      if (prevDept === trimmed) return;
+      list[index].department = trimmed;
+      setDirtyState(true);
+      populateFilterSelect(true, prevDept, trimmed);
+      renderActiveTab();
+      showToast(`부서명이 "${trimmed || '자동 판별'}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function setTranscriptViewMode(mode) {
+      state.transcriptViewMode = mode === 'chronological' ? 'chronological' : 'byDept';
+      renderActiveTab();
+    }
+
+    function resolveTranscriptDepartments(allList) {
+      let lastKnownDept = '';
+      const deptSet = Array.isArray(state.departments) ? state.departments : [];
+      return allList.map((t) => {
+        const explicit = String(t?.department || '').trim();
+        if (explicit) {
+          lastKnownDept = explicit;
+          return explicit;
+        }
+        const speaker = String(t?.speaker || '').trim();
+        const matched = deptSet.find(d => d && (speaker === d || speaker.includes(d)));
+        if (matched) {
+          lastKnownDept = matched;
+          return matched;
+        }
+        return lastKnownDept || '부서 미지정';
+      });
+    }
+
+    function inferTranscriptDepartment(item, fallbackDept = '') {
+      const explicit = String(item?.department || '').trim();
+      if (explicit) return explicit;
+      const speaker = String(item?.speaker || '').trim();
+      const deptSet = Array.isArray(state.departments) ? state.departments : [];
+      const matched = deptSet.find(d => d && (speaker === d || speaker.includes(d)));
+      if (matched) return matched;
+      return fallbackDept || '부서 미지정';
     }
 
     function updateQADirect(origInqIdx, origAnsIdx, field, newValue) {
@@ -2041,6 +2167,35 @@ ${state.departments.join(', ')}
       showToast('요구자료 항목이 삭제되었습니다.', 'info');
     }
 
+    function setRequestsViewMode(mode) {
+      state.requestsViewMode = mode === 'grouped' ? 'grouped' : 'list';
+      renderActiveTab();
+    }
+
+    function setQAViewMode(mode) {
+      const allowed = ['councilor', 'department', 'dept_councilor'];
+      state.qaViewMode = allowed.includes(mode) ? mode : 'dept_councilor';
+      renderActiveTab();
+    }
+
+    function filterByDepartmentChip(deptName) {
+      const select = document.getElementById('speakerFilterSelect');
+      if (!select) return;
+      if (deptName === 'all' || select.value === deptName) {
+        select.value = 'all';
+      } else {
+        const exists = Array.from(select.options).some(opt => opt.value === deptName);
+        if (!exists) {
+          const opt = document.createElement('option');
+          opt.value = deptName;
+          opt.textContent = deptName;
+          select.appendChild(opt);
+        }
+        select.value = deptName;
+      }
+      renderActiveTab();
+    }
+
     function buildMatchedQAPairsWithOrphans(inquiries, answers) {
       const usedAnswerIndices = new Set();
       const safeAnswers = Array.isArray(answers) ? answers.filter(Boolean) : [];
@@ -2103,34 +2258,123 @@ ${state.departments.join(', ')}
 
     function renderTranscript(container, filter, keyword) {
       const allList = (state.data?.transcript || []).filter(Boolean);
-      const list = allList
-        .map((t, origIdx) => ({ t, origIdx }))
-        .filter(({ t }) => {
-          if (filter !== 'all' && t?.speaker !== filter) return false;
-          if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
-          return true;
-        });
+      const resolvedDepts = resolveTranscriptDepartments(allList);
+      const enriched = allList.map((t, origIdx) => ({
+        t,
+        origIdx,
+        dept: resolvedDepts[origIdx]
+      }));
+
+      const list = enriched.filter(({ t, dept }) => {
+        if (filter !== 'all' && t?.speaker !== filter && dept !== filter) return false;
+        if (keyword && !JSON.stringify({ ...t, _dept: dept }).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
 
       updateFilteredCountBadge(list.length, allList.length);
 
+      const viewMode = state.transcriptViewMode || 'byDept';
+      const toolbarHtml = `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="text-xs text-slate-600 font-semibold">
+            전체 발언: <span class="text-navy-900 font-extrabold">${allList.length}</span>건
+          </div>
+          <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px]">
+            <button onclick="setTranscriptViewMode('byDept')"
+              class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'byDept' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+              부서별 보기
+            </button>
+            <button onclick="setTranscriptViewMode('chronological')"
+              class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'chronological' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+              시간순 전체 보기
+            </button>
+          </div>
+        </div>
+      `;
+
+      // 상단 부서별 요약 칩
+      const deptCountMap = new Map();
+      enriched.forEach(({ dept }) => {
+        deptCountMap.set(dept, (deptCountMap.get(dept) || 0) + 1);
+      });
+      const sortedDeptCounts = Array.from(deptCountMap.entries())
+        .sort((a, b) => compareByDeptOrder(a[0], b[0]));
+
+      const chipsHtml = sortedDeptCounts.length > 0 ? `
+        <div class="mb-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-slate-500 mr-1">부서별 요약:</span>
+          <button onclick="filterByDepartmentChip('all')"
+            class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${filter === 'all' ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}">
+            전체 ${allList.length}건
+          </button>
+          ${sortedDeptCounts.map(([dept, count]) => {
+            const isActive = filter === dept;
+            return `
+              <button onclick="filterByDepartmentChip('${escapeHtml(dept).replace(/'/g, "\\'")}')"
+                class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
+                ${escapeHtml(dept)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${count}건</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
       if (list.length === 0) {
-        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 회의록 발언이 없습니다.</p>';
+        container.innerHTML = toolbarHtml + chipsHtml + '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 회의록 발언이 없습니다.</p>';
         return;
       }
-      container.innerHTML = `<div class="space-y-2.5">${list.map(({ t, origIdx }) => `
+
+      const renderTranscriptCard = ({ t, origIdx, dept }) => `
         <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <input type="text" aria-label="발언자 직접 수정" list="rosterDatalist" value="${escapeHtml(t?.speaker || '')}" data-orig="${escapeHtml(t?.speaker || '')}" placeholder="발언자명 입력"
                 onkeydown="if(event.key==='Enter'){this.blur();}"
                 onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateTranscriptSpeaker(${origIdx}, v);}"
                 class="text-xs font-extrabold text-navy-900 px-2.5 py-1 rounded-lg border border-slate-300 bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input type="text" aria-label="부서명 직접 수정" list="rosterDatalist" value="${escapeHtml(t?.department || dept)}" data-orig="${escapeHtml(t?.department || dept)}" placeholder="부서명"
+                onkeydown="if(event.key==='Enter'){this.blur();}"
+                onblur="const v=this.value.trim();if(v!==(this.dataset.orig||'')){this.dataset.orig=v;updateTranscriptDepartment(${origIdx}, v);}"
+                class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
             <span class="text-[11px] font-mono text-slate-400">${escapeHtml(t?.timestamp || '')}</span>
           </div>
           <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(t?.content || '')}</p>
         </div>
-      `).join('')}</div>`;
+      `;
+
+      if (viewMode === 'byDept') {
+        const byDept = new Map();
+        list.forEach(item => {
+          if (!byDept.has(item.dept)) byDept.set(item.dept, []);
+          byDept.get(item.dept).push(item);
+        });
+        const sortedGroups = Array.from(byDept.entries())
+          .sort((a, b) => compareByDeptOrder(a[0], b[0]));
+        currentVisibleDepts = sortedGroups.map(([d]) => d);
+
+        container.innerHTML = toolbarHtml + chipsHtml + `
+          <div class="space-y-4">
+            ${sortedGroups.map(([dept, items], gIdx) => `
+              <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${buildDeptOrderButtons(dept, gIdx, sortedGroups.length)}
+                    <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
+                  </div>
+                </div>
+                <div class="p-3.5 space-y-2.5">
+                  ${items.map(renderTranscriptCard).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = toolbarHtml + chipsHtml + `<div class="space-y-2.5">${list.map(renderTranscriptCard).join('')}</div>`;
     }
 
     function renderQA(container, filter, keyword) {
@@ -2139,7 +2383,8 @@ ${state.departments.join(', ')}
       const { pairs: allPairs, orphanAnswers: allOrphans } = buildMatchedQAPairsWithOrphans(inquiries, answers);
 
       const pairs = allPairs.filter(({ inq, ans }) => {
-        if (filter !== 'all' && inq?.councilor !== filter && ans?.department !== filter) return false;
+        const effectiveDept = (ans?.department || inq?.targetDepartment || '부서 미지정').trim();
+        if (filter !== 'all' && inq?.councilor !== filter && effectiveDept !== filter) return false;
         if (keyword && !JSON.stringify({ inq, ans }).toLowerCase().includes(keyword)) return false;
         return true;
       });
@@ -2152,66 +2397,175 @@ ${state.departments.join(', ')}
 
       updateFilteredCountBadge(pairs.length + orphanAnswers.length, allPairs.length + allOrphans.length);
 
+      const viewMode = state.qaViewMode || 'dept_councilor';
+      const toolbarHtml = `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="text-xs text-slate-600 font-semibold">
+            전체 질의·답변: <span class="text-blue-700 font-extrabold">${allPairs.length}</span>건
+            ${allOrphans.length > 0 ? `<span class="ml-1.5 text-amber-700 font-bold">(미매칭 답변 ${allOrphans.length}건)</span>` : ''}
+          </div>
+          <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px] flex-wrap">
+            <button onclick="setQAViewMode('dept_councilor')"
+              class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'dept_councilor' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+              부서별 → 의원별
+            </button>
+            <button onclick="setQAViewMode('department')"
+              class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'department' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+              부서별 보기
+            </button>
+            <button onclick="setQAViewMode('councilor')"
+              class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'councilor' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+              의원별 보기
+            </button>
+          </div>
+        </div>
+      `;
+
+      // 상단 그룹별 요약 칩 (현재 보기 모드 기준)
+      const isDeptChipMode = viewMode === 'department' || viewMode === 'dept_councilor';
+      const chipStatsMap = new Map();
+      allPairs.forEach(({ inq, ans }) => {
+        const key = isDeptChipMode
+          ? (ans?.department || inq?.targetDepartment || '부서 미지정').trim()
+          : (inq?.councilor || '의원 미지정').trim();
+        chipStatsMap.set(key, (chipStatsMap.get(key) || 0) + 1);
+      });
+      const sortedChipStats = Array.from(chipStatsMap.entries())
+        .sort((a, b) => isDeptChipMode ? compareByDeptOrder(a[0], b[0]) : (b[1] - a[1] || a[0].localeCompare(b[0], 'ko')));
+
+      const chipsHtml = sortedChipStats.length > 0 ? `
+        <div class="mb-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-slate-500 mr-1">${isDeptChipMode ? '부서별 요약:' : '의원별 요약:'}</span>
+          <button onclick="filterByDepartmentChip('all')"
+            class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${filter === 'all' ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}">
+            전체 ${allPairs.length}건
+          </button>
+          ${sortedChipStats.map(([label, count]) => {
+            const isActive = filter === label;
+            return `
+              <button onclick="filterByDepartmentChip('${escapeHtml(label).replace(/'/g, "\\'")}')"
+                class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
+                ${escapeHtml(label)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${count}건</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
       if (pairs.length === 0 && orphanAnswers.length === 0) {
-        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 질의·답변 내역이 없습니다.</p>';
+        container.innerHTML = toolbarHtml + chipsHtml + '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 질의·답변 내역이 없습니다.</p>';
         return;
       }
 
-      const grouped = new Map();
-      pairs.forEach(pair => {
-        const key = (pair.inq?.councilor || '의원').trim();
-        if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key).push(pair);
-      });
-
-      let html = '';
-
-      if (pairs.length > 0) {
-        html += `<div class="space-y-4">${Array.from(grouped.entries()).map(([councilor, items]) => `
-          <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-            <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between">
-              <span class="text-xs font-extrabold">${escapeHtml(councilor)}</span>
-              <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
-            </div>
-            <div class="p-3.5 space-y-3">
-              ${items.map(({ inq, ans, origInqIdx, origAnsIdx }) => {
-                const currentDept = ans?.department || inq?.targetDepartment || '담당 부서';
-                return `
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <input type="text" aria-label="질의 의원 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.councilor || '')}" data-orig="${escapeHtml(inq?.councilor || '')}" placeholder="의원명 입력"
-                          onkeydown="if(event.key==='Enter'){this.blur();}"
-                          onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'councilor', v);}"
-                          class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                        <input type="text" aria-label="대상 부서 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.targetDepartment || '')}" data-orig="${escapeHtml(inq?.targetDepartment || '')}" placeholder="부서명 입력"
-                          onkeydown="if(event.key==='Enter'){this.blur();}"
-                          onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
-                          class="text-[11px] font-semibold text-blue-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                      </div>
-                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq?.category || '질의')}</span>
-                    </div>
-                    <p class="text-xs font-bold text-slate-800">${escapeHtml(inq?.summary || '')}</p>
-                    <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq?.detail || '')}</p>
-                  </div>
-                  <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
-                      <input type="text" value="${escapeHtml(currentDept)}" data-orig="${escapeHtml(currentDept)}" placeholder="부서명 직접 수정" list="rosterDatalist"
-                        onkeydown="if(event.key==='Enter'){this.blur();}"
-                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
-                        class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
-                    </div>
-                    <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
-                    <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
-                  </div>
+      const renderQAPairCard = ({ inq, ans, origInqIdx, origAnsIdx }) => {
+        const currentDept = ans?.department || inq?.targetDepartment || '담당 부서';
+        return `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input type="text" aria-label="질의 의원 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.councilor || '')}" data-orig="${escapeHtml(inq?.councilor || '')}" placeholder="의원명 입력"
+                    onkeydown="if(event.key==='Enter'){this.blur();}"
+                    onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'councilor', v);}"
+                    class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <input type="text" aria-label="대상 부서 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.targetDepartment || '')}" data-orig="${escapeHtml(inq?.targetDepartment || '')}" placeholder="부서명 입력"
+                    onkeydown="if(event.key==='Enter'){this.blur();}"
+                    onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
+                    class="text-[11px] font-semibold text-blue-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
-              `;
-              }).join('')}
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq?.category || '질의')}</span>
+              </div>
+              <p class="text-xs font-bold text-slate-800">${escapeHtml(inq?.summary || '')}</p>
+              <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq?.detail || '')}</p>
+            </div>
+            <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
+                <input type="text" value="${escapeHtml(currentDept)}" data-orig="${escapeHtml(currentDept)}" placeholder="부서명 직접 수정" list="rosterDatalist"
+                  onkeydown="if(event.key==='Enter'){this.blur();}"
+                  onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
+                  class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
+              </div>
+              <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
+              <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
             </div>
           </div>
-        `).join('')}</div>`;
+        `;
+      };
+
+      let html = toolbarHtml + chipsHtml;
+
+      if (pairs.length > 0) {
+        if (viewMode === 'dept_councilor') {
+          const deptMap = new Map();
+          pairs.forEach(pair => {
+            const dept = (pair.ans?.department || pair.inq?.targetDepartment || '부서 미지정').trim();
+            const councilor = (pair.inq?.councilor || '의원 미지정').trim();
+            if (!deptMap.has(dept)) deptMap.set(dept, new Map());
+            const councilorMap = deptMap.get(dept);
+            if (!councilorMap.has(councilor)) councilorMap.set(councilor, []);
+            councilorMap.get(councilor).push(pair);
+          });
+          const sortedDepts = Array.from(deptMap.entries()).sort((a, b) => compareByDeptOrder(a[0], b[0]));
+          currentVisibleDepts = sortedDepts.map(([d]) => d);
+
+          html += `<div class="space-y-4">${sortedDepts.map(([dept, councilorMap], gIdx) => {
+            const sortedCouncilors = Array.from(councilorMap.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ko'));
+            const totalDeptCount = sortedCouncilors.reduce((acc, [, arr]) => acc + arr.length, 0);
+            return `
+              <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${buildDeptOrderButtons(dept, gIdx, sortedDepts.length)}
+                    <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${totalDeptCount}건</span>
+                  </div>
+                </div>
+                <div class="p-3.5 space-y-4">
+                  ${sortedCouncilors.map(([councilor, items]) => `
+                    <div class="space-y-2">
+                      <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200/80">
+                        <span class="text-xs font-bold text-navy-900">${escapeHtml(councilor)}</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-700 font-bold">${items.length}건</span>
+                      </div>
+                      <div class="space-y-3 pl-1">
+                        ${items.map(renderQAPairCard).join('')}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        } else {
+          const grouped = new Map();
+          pairs.forEach(pair => {
+            const key = viewMode === 'department'
+              ? (pair.ans?.department || pair.inq?.targetDepartment || '부서 미지정').trim()
+              : (pair.inq?.councilor || '의원 미지정').trim();
+            if (!grouped.has(key)) grouped.set(key, []);
+            grouped.get(key).push(pair);
+          });
+          const sortedGroups = Array.from(grouped.entries()).sort((a, b) =>
+            viewMode === 'department' ? compareByDeptOrder(a[0], b[0]) : a[0].localeCompare(b[0], 'ko')
+          );
+          currentVisibleDepts = viewMode === 'department' ? sortedGroups.map(([d]) => d) : [];
+
+          html += `<div class="space-y-4">${sortedGroups.map(([groupName, items], gIdx) => `
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+              <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold">${escapeHtml(groupName)}</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${viewMode === 'department' ? buildDeptOrderButtons(groupName, gIdx, sortedGroups.length) : ''}
+                  <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
+                </div>
+              </div>
+              <div class="p-3.5 space-y-3">
+                ${items.map(renderQAPairCard).join('')}
+              </div>
+            </div>
+          `).join('')}</div>`;
+        }
       }
 
       if (orphanAnswers.length > 0) {
@@ -2262,22 +2616,119 @@ ${state.departments.join(', ')}
       const verifiedCount = allList.filter(r => r?.verified).length;
       updateFilteredCountBadge(list.length, allList.length);
 
+      // 전체 요구자료 기준 부서별 집계 (상단 요약 칩용)
+      const deptStatsMap = new Map();
+      allList.forEach(r => {
+        const dept = (r?.department || '부서 미지정').trim();
+        if (!deptStatsMap.has(dept)) deptStatsMap.set(dept, { total: 0, verified: 0 });
+        const st = deptStatsMap.get(dept);
+        st.total++;
+        if (r?.verified) st.verified++;
+      });
+      const sortedDeptStats = Array.from(deptStatsMap.entries())
+        .sort((a, b) => compareByDeptOrder(a[0], b[0]));
+
+      const deptChipsHtml = sortedDeptStats.length > 0 ? `
+        <div class="mb-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-slate-500 mr-1">부서별 요약:</span>
+          <button onclick="filterByDepartmentChip('all')"
+            class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${filter === 'all' ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}">
+            전체 ${allList.length}건
+          </button>
+          ${sortedDeptStats.map(([dept, st]) => {
+            const isActive = filter === dept;
+            return `
+              <button onclick="filterByDepartmentChip('${escapeHtml(dept).replace(/'/g, "\\'")}')"
+                class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${isActive ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'}">
+                ${escapeHtml(dept)} <span class="${isActive ? 'text-blue-100' : 'text-blue-600'} font-extrabold">${st.total}건</span>
+                <span class="${isActive ? 'text-blue-100' : 'text-slate-400'} text-[10px]">(확인 ${st.verified}/${st.total})</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
+      const viewMode = state.requestsViewMode || 'list';
       const toolbar = `
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div class="text-xs text-slate-600 font-semibold">
             검수 현황: <span class="text-emerald-700 font-extrabold">${verifiedCount}</span> / ${allList.length}건 확인 완료
           </div>
-          <button onclick="addMaterialRequestRow()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
-            + 요구자료 행 추가
-          </button>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px]">
+              <button onclick="setRequestsViewMode('list')"
+                class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'list' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+                목록 편집 보기
+              </button>
+              <button onclick="setRequestsViewMode('grouped')"
+                class="px-2.5 py-1 rounded-lg font-bold transition ${viewMode === 'grouped' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}">
+                부서별 묶어 보기
+              </button>
+            </div>
+            <button onclick="addMaterialRequestRow()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
+              + 요구자료 행 추가
+            </button>
+          </div>
         </div>
       `;
 
       if (list.length === 0) {
-        container.innerHTML = toolbar + '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 의원 요구자료가 없습니다.</p>';
+        container.innerHTML = toolbar + deptChipsHtml + '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 의원 요구자료가 없습니다.</p>';
         return;
       }
-      container.innerHTML = toolbar + `<div class="space-y-3">
+
+      if (viewMode === 'grouped') {
+        const byDept = new Map();
+        list.forEach(({ r, origIdx }) => {
+          const dept = (r?.department || '부서 미지정').trim();
+          if (!byDept.has(dept)) byDept.set(dept, []);
+          byDept.get(dept).push({ r, origIdx });
+        });
+        const sortedDepts = Array.from(byDept.entries())
+          .sort((a, b) => compareByDeptOrder(a[0], b[0]));
+        currentVisibleDepts = sortedDepts.map(([d]) => d);
+
+        container.innerHTML = toolbar + deptChipsHtml + `
+          <div class="space-y-3">
+            ${sortedDepts.map(([dept, items], gIdx) => {
+              const done = items.filter(i => i.r?.verified).length;
+              return `
+                <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 shadow-sm">
+                  <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
+                    <div class="flex items-center gap-1.5 text-[11px] shrink-0">
+                      ${buildDeptOrderButtons(dept, gIdx, sortedDepts.length)}
+                      <span class="px-2 py-0.5 rounded-full bg-emerald-500/80 font-bold">확인 ${done}/${items.length}</span>
+                      <span class="px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
+                    </div>
+                  </div>
+                  <ul class="divide-y divide-slate-200 bg-white">
+                    ${items.map(({ r, origIdx }) => `
+                      <li class="p-3 flex flex-wrap items-start justify-between gap-2 text-xs">
+                        <div class="flex items-start gap-2 min-w-0 flex-1">
+                          <input type="checkbox" ${r?.verified ? 'checked' : ''} onchange="updateRequestField(${origIdx}, 'verified', this.checked)"
+                            aria-label="요구자료 검수 확인" class="w-4 h-4 mt-0.5 accent-emerald-600 rounded cursor-pointer shrink-0" />
+                          <div class="space-y-0.5 min-w-0 flex-1">
+                            <p class="font-bold text-slate-800">${escapeHtml(r?.documentName || '(자료명 미입력)')}</p>
+                            <p class="text-slate-500">${escapeHtml(r?.detailScope || '-')}</p>
+                          </div>
+                        </div>
+                        <div class="text-right shrink-0 space-y-0.5">
+                          <span class="inline-block px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">${escapeHtml(r?.councilor || '의원 미지정')}</span>
+                          <p class="text-[11px] text-slate-400">기한: ${escapeHtml(r?.deadline || '-')}</p>
+                        </div>
+                      </li>
+                    `).join('')}
+                  </ul>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = toolbar + deptChipsHtml + `<div class="space-y-3">
         ${list.map(({ r, origIdx }) => `
           <div class="p-3.5 rounded-2xl border border-slate-200 ${r?.verified ? 'bg-emerald-50/40' : 'bg-slate-50'} space-y-2.5 shadow-sm">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2324,63 +2775,6 @@ ${state.departments.join(', ')}
           </div>
         `).join('')}
       </div>`;
-    }
-
-    function renderDeptSummary(container, filter, keyword) {
-      const allRequests = (state.data?.materialRequests || []).filter(Boolean);
-      const filtered = allRequests.filter(r => {
-        if (filter !== 'all' && r?.councilor !== filter && r?.department !== filter) return false;
-        if (keyword && !JSON.stringify(r).toLowerCase().includes(keyword)) return false;
-        return true;
-      });
-      updateFilteredCountBadge(filtered.length, allRequests.length);
-
-      if (filtered.length === 0) {
-        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">부서별로 집계할 요구자료가 없습니다.</p>';
-        return;
-      }
-
-      const byDept = new Map();
-      filtered.forEach(r => {
-        const dept = (r?.department || '부서 미지정').trim();
-        if (!byDept.has(dept)) byDept.set(dept, []);
-        byDept.get(dept).push(r);
-      });
-
-      const sortedDepts = Array.from(byDept.entries()).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'ko'));
-
-      container.innerHTML = `
-        <div class="space-y-3">
-          ${sortedDepts.map(([dept, items]) => {
-            const done = items.filter(i => i?.verified).length;
-            return `
-              <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 shadow-sm">
-                <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between">
-                  <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
-                  <div class="flex items-center gap-1.5 text-[11px]">
-                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/80 font-bold">확인 ${done}/${items.length}</span>
-                    <span class="px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
-                  </div>
-                </div>
-                <ul class="divide-y divide-slate-200 bg-white">
-                  ${items.map(r => `
-                    <li class="p-3 flex flex-wrap items-start justify-between gap-2 text-xs">
-                      <div class="space-y-0.5 min-w-0 flex-1">
-                        <p class="font-bold text-slate-800">${r?.verified ? '✅ ' : ''}${escapeHtml(r?.documentName || '(자료명 미입력)')}</p>
-                        <p class="text-slate-500">${escapeHtml(r?.detailScope || '-')}</p>
-                      </div>
-                      <div class="text-right shrink-0 space-y-0.5">
-                        <span class="inline-block px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">${escapeHtml(r?.councilor || '의원 미지정')}</span>
-                        <p class="text-[11px] text-slate-400">기한: ${escapeHtml(r?.deadline || '-')}</p>
-                      </div>
-                    </li>
-                  `).join('')}
-                </ul>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
     }
 
     // =========================================================================
@@ -2562,7 +2956,7 @@ ${state.departments.join(', ')}
 
     function switchTab(tab) {
       state.activeTab = tab;
-      ['transcript', 'qa', 'requests', 'deptSummary'].forEach(t => {
+      ['transcript', 'qa', 'requests'].forEach(t => {
         const btn = document.getElementById(`tabBtn-${t}`);
         if (!btn) return;
         if (t === tab) {
@@ -2580,7 +2974,10 @@ ${state.departments.join(', ')}
       const prev = select.value;
       const names = new Set();
       if (state.data) {
-        (state.data.transcript || []).forEach(t => { if (t?.speaker) names.add(t.speaker); });
+        (state.data.transcript || []).forEach(t => {
+          if (t?.speaker) names.add(t.speaker);
+          if (t?.department) names.add(t.department);
+        });
         (state.data.inquiries || []).forEach(i => { if (i?.councilor) names.add(i.councilor); });
         (state.data.answers || []).forEach(a => {
           if (a?.department) names.add(a.department);
@@ -2620,7 +3017,6 @@ ${state.departments.join(', ')}
       if (state.activeTab === 'transcript') renderTranscript(container, filter, keyword);
       else if (state.activeTab === 'qa') renderQA(container, filter, keyword);
       else if (state.activeTab === 'requests') renderRequests(container, filter, keyword);
-      else if (state.activeTab === 'deptSummary') renderDeptSummary(container, filter, keyword);
     }
 
     async function saveCurrentToArchive() {
@@ -2722,6 +3118,7 @@ ${state.departments.join(', ')}
                 ` : ''}
                 <button onclick="exportSingleArchiveJson('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-semibold text-amber-700">JSON 공유</button>
                 <button onclick="renameArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700">이름 변경</button>
+                <button onclick="mergeArchiveItem('${item.id}')" title="현재 회의록에 이 아카이브 내용을 이어서 추가합니다." class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-[11px] font-bold text-white">+ 병합(추가)</button>
                 <button onclick="loadArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-bold text-white">불러오기</button>
                 <button onclick="deleteArchiveItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-600">삭제</button>
               </div>
@@ -2827,6 +3224,64 @@ ${state.departments.join(', ')}
       showToast(`"${target.title}" 회의록을 불러왔습니다.`, 'success');
     }
 
+    function mergeArchiveItem(id) {
+      const target = state.archives.find(a => a.id === id);
+      if (!target || !target.data) return;
+
+      if (!state.data) {
+        state.data = JSON.parse(JSON.stringify(target.data));
+        setDirtyState(true);
+        populateFilterSelect(false);
+        updateStats();
+        renderActiveTab();
+        closeArchiveModal();
+        showToast(`"${target.title}" 회의록을 현재 화면에 추가했습니다.`, 'success');
+        return;
+      }
+
+      const incoming = JSON.parse(JSON.stringify(target.data));
+      const norm = (s) => String(s || '').replace(/\s+/g, '').replace(/[.,!?]/g, '');
+
+      const appendUnique = (dest, src, keyFn) => {
+        if (!Array.isArray(src) || src.length === 0) return 0;
+        const seen = new Set(dest.map(item => keyFn(item)));
+        let added = 0;
+        for (const item of src) {
+          if (!item) continue;
+          const k = keyFn(item);
+          if (!seen.has(k)) {
+            seen.add(k);
+            dest.push(item);
+            added++;
+          }
+        }
+        return added;
+      };
+
+      if (!Array.isArray(state.data.transcript)) state.data.transcript = [];
+      if (!Array.isArray(state.data.inquiries)) state.data.inquiries = [];
+      if (!Array.isArray(state.data.answers)) state.data.answers = [];
+      if (!Array.isArray(state.data.materialRequests)) state.data.materialRequests = [];
+
+      const addedTr = appendUnique(state.data.transcript, incoming.transcript, (t) => `${norm(t?.speaker)}|${norm(t?.content).slice(0, 120)}`);
+      const addedInq = appendUnique(state.data.inquiries, incoming.inquiries, (i) => `${norm(i?.councilor)}|${norm(i?.summary)}`);
+      const addedAns = appendUnique(state.data.answers, incoming.answers, (a) => `${norm(a?.councilor)}|${norm(a?.department)}|${norm(a?.summary)}`);
+      const addedReq = appendUnique(state.data.materialRequests, incoming.materialRequests, (r) => `${norm(r?.councilor)}|${norm(r?.department)}|${norm(r?.documentName)}`);
+
+      if (incoming.summary) {
+        state.data.summary = state.data.summary
+          ? `${state.data.summary}\n[추가: ${target.title}] ${incoming.summary}`
+          : incoming.summary;
+      }
+
+      setDirtyState(true);
+      populateFilterSelect(true);
+      updateStats();
+      renderActiveTab();
+      closeArchiveModal();
+      showToast(`"${target.title}" 병합 완료 (발언 +${addedTr}, 질의 +${addedInq}, 답변 +${addedAns}, 요구자료 +${addedReq})`, 'success');
+    }
+
     async function deleteArchiveItem(id) {
       if (archiveAudioUrls[id]) {
         try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
@@ -2849,7 +3304,12 @@ ${state.departments.join(', ')}
       const filter = document.getElementById('speakerFilterSelect')?.value || 'all';
       const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
 
-      const allTranscript = (state.data?.transcript || []).filter(Boolean);
+      const rawTranscript = (state.data?.transcript || []).filter(Boolean);
+      const resolvedDepts = resolveTranscriptDepartments(rawTranscript);
+      const allTranscript = rawTranscript.map((t, idx) => ({
+        ...t,
+        _resolvedDept: resolvedDepts[idx]
+      }));
       const allInquiries = (state.data?.inquiries || []).filter(Boolean);
       const allAnswers = (state.data?.answers || []).filter(Boolean);
       const allRequests = (state.data?.materialRequests || []).filter(Boolean);
@@ -2868,7 +3328,7 @@ ${state.departments.join(', ')}
       }
 
       const transcript = allTranscript.filter(t => {
-        if (filter !== 'all' && t?.speaker !== filter) return false;
+        if (filter !== 'all' && t?.speaker !== filter && t?._resolvedDept !== filter) return false;
         if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
         return true;
       });
@@ -3010,19 +3470,42 @@ ${state.departments.join(', ')}
       const wb = XLSX.utils.book_new();
 
       if (section === 'all' || section === 'transcript') {
-        const trAoa = [
-          ['시간', '발언자', '발언 내용'],
-          ...ds.transcript.map(t => [t?.timestamp || '', t?.speaker || '', t?.content || ''])
-        ];
+        const isByDept = (state.transcriptViewMode || 'byDept') === 'byDept';
+        const trList = isByDept
+          ? [...ds.transcript].sort((a, b) => compareByDeptOrder(a._resolvedDept, b._resolvedDept))
+          : ds.transcript;
+        const trAoa = isByDept
+          ? [
+              ['관련 부서', '시간', '발언자', '발언 내용'],
+              ...trList.map(t => [t?._resolvedDept || '부서 미지정', t?.timestamp || '', t?.speaker || '', t?.content || ''])
+            ]
+          : [
+              ['시간', '발언자', '발언 내용'],
+              ...trList.map(t => [t?.timestamp || '', t?.speaker || '', t?.content || ''])
+            ];
         const trWs = XLSX.utils.aoa_to_sheet(trAoa);
-        trWs['!cols'] = [{ wch: 10 }, { wch: 22 }, { wch: 90 }];
+        trWs['!cols'] = isByDept
+          ? [{ wch: 18 }, { wch: 10 }, { wch: 22 }, { wch: 90 }]
+          : [{ wch: 10 }, { wch: 22 }, { wch: 90 }];
         XLSX.utils.book_append_sheet(wb, trWs, '전체회의록');
       }
 
       if (section === 'all' || section === 'qa') {
+        const qaMode = state.qaViewMode || 'dept_councilor';
+        const sortedPairs = [...ds.pairs].sort((a, b) => {
+          const deptA = (a.ans?.department || a.inq?.targetDepartment || '부서 미지정').trim();
+          const deptB = (b.ans?.department || b.inq?.targetDepartment || '부서 미지정').trim();
+          const counA = (a.inq?.councilor || '의원 미지정').trim();
+          const counB = (b.inq?.councilor || '의원 미지정').trim();
+          if (qaMode === 'department' || qaMode === 'dept_councilor') {
+            return compareByDeptOrder(deptA, deptB) || counA.localeCompare(counB, 'ko');
+          }
+          return counA.localeCompare(counB, 'ko') || compareByDeptOrder(deptA, deptB);
+        });
+
         const qaAoa = [
           ['질의 의원', '분류', '대상 부서', '질의 요약', '질의 상세', '부서 답변 요약', '조치 계획'],
-          ...ds.pairs.map(({ inq, ans }) => [
+          ...sortedPairs.map(({ inq, ans }) => [
             inq?.councilor || '',
             inq?.category || '',
             ans?.department || inq?.targetDepartment || '',
@@ -3050,9 +3533,12 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'requests') {
+        const sortedReqs = [...ds.requests].sort((a, b) =>
+          compareByDeptOrder(a?.department || '부서 미지정', b?.department || '부서 미지정')
+        );
         const reqAoa = [
           ['검수 확인', '요구 의원', '제출 부서', '요구 자료명', '세부 내용/범위', '제출 기한'],
-          ...ds.requests.map(r => [
+          ...sortedReqs.map(r => [
             r?.verified ? '확인 완료' : '미확인',
             r?.councilor || '',
             r?.department || '',
@@ -3088,19 +3574,25 @@ ${state.departments.join(', ')}
       `;
 
       if (section === 'all' || section === 'transcript') {
+        const isByDept = (state.transcriptViewMode || 'byDept') === 'byDept';
+        const trList = isByDept
+          ? [...transcript].sort((a, b) => compareByDeptOrder(a._resolvedDept, b._resolvedDept))
+          : transcript;
         body += `
-          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">전체 회의록 (전문)</h2>
+          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">전체 회의록 (전문${isByDept ? ' · 부서별 정렬' : ''})</h2>
           <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
             <thead style="display:table-header-group;">
               <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                ${isByDept ? '<th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">관련 부서</th>' : ''}
                 <th style="border:1px solid #cbd5e1;padding:7px 6px;width:58px;text-align:center;">시간</th>
                 <th style="border:1px solid #cbd5e1;padding:7px 6px;width:115px;text-align:center;">발언자</th>
                 <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">발언 내용</th>
               </tr>
             </thead>
             <tbody>
-              ${transcript.map((t, i) => `
+              ${trList.map((t, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
+                  ${isByDept ? `<td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;text-align:center;color:#047857;font-weight:bold;">${escapeHtml(t?._resolvedDept || '부서 미지정')}</td>` : ''}
                   <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(t?.timestamp || '')}</td>
                   <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(t?.speaker || '')}</td>
                   <td style="border:1px solid #cbd5e1;padding:6px 8px;white-space:pre-wrap;color:#1e293b;">${escapeHtml(t?.content || '')}</td>
@@ -3112,8 +3604,21 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'qa') {
+        const qaMode = state.qaViewMode || 'dept_councilor';
+        const sortedPairs = [...matchedPairs].sort((a, b) => {
+          const deptA = (a.ans?.department || a.inq?.targetDepartment || '부서 미지정').trim();
+          const deptB = (b.ans?.department || b.inq?.targetDepartment || '부서 미지정').trim();
+          const counA = (a.inq?.councilor || '의원 미지정').trim();
+          const counB = (b.inq?.councilor || '의원 미지정').trim();
+          if (qaMode === 'department' || qaMode === 'dept_councilor') {
+            return compareByDeptOrder(deptA, deptB) || counA.localeCompare(counB, 'ko');
+          }
+          return counA.localeCompare(counB, 'ko') || compareByDeptOrder(deptA, deptB);
+        });
+        const qaModeLabel = qaMode === 'dept_councilor' ? '부서별 → 의원별' : (qaMode === 'department' ? '부서별' : '의원별');
+
         body += `
-          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">질의 및 답변 (Q&A)</h2>
+          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">질의 및 답변 (Q&A · ${qaModeLabel} 정렬)</h2>
           <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
             <thead style="display:table-header-group;">
               <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
@@ -3124,7 +3629,7 @@ ${state.departments.join(', ')}
               </tr>
             </thead>
             <tbody>
-              ${matchedPairs.map(({ inq, ans }, i) => `
+              ${sortedPairs.map(({ inq, ans }, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
                   <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(inq?.councilor || '')}</td>
                   <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(ans?.department || inq?.targetDepartment || '')}</td>
@@ -3162,6 +3667,9 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'requests') {
+        const sortedReqs = [...requests].sort((a, b) =>
+          compareByDeptOrder(a?.department || '부서 미지정', b?.department || '부서 미지정')
+        );
         body += `
           <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">의원 요구자료 목록</h2>
           <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
@@ -3176,7 +3684,7 @@ ${state.departments.join(', ')}
               </tr>
             </thead>
             <tbody>
-              ${requests.map((r, i) => `
+              ${sortedReqs.map((r, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
                   <td style="border:1px solid #cbd5e1;padding:7px 4px;vertical-align:top;text-align:center;color:${r?.verified ? '#047857' : '#94a3b8'};font-weight:bold;">${r?.verified ? '확인' : '미확인'}</td>
                   <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(r?.councilor || '')}</td>
