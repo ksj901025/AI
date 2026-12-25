@@ -180,6 +180,16 @@
           </select>
         </div>
 
+        <div>
+          <label for="currentDeptSelect" class="block text-[11px] font-semibold text-slate-600 mb-1">
+            현재 진행 부서 고정 <span class="text-[10px] font-normal text-blue-600">(오분류 방지)</span>
+          </label>
+          <select id="currentDeptSelect"
+            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium">
+            <option value="">자동 감지 (AI 판단)</option>
+          </select>
+        </div>
+
         <!-- 자동 감지 모드 설정 -->
         <div class="bg-blue-50/70 border border-blue-200/80 rounded-xl p-3 space-y-2">
           <label class="flex items-center justify-between cursor-pointer">
@@ -288,7 +298,7 @@
 
         <div>
           <label for="archiveTitleInput" class="block text-[11px] font-semibold text-slate-600 mb-1">아카이브 저장명 (선택)</label>
-          <input id="archiveTitleInput" type="text" placeholder="예: 제300회 본회의 행정사무감사"
+          <input id="archiveTitleInput" type="text" placeholder="YYYY-MM-DD 부서명"
             class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-700" />
         </div>
 
@@ -669,6 +679,8 @@
       checkDeviceCompatibility();
       loadRosterFromStorage();
       renderRosterDatalist();
+      const deptSelect = document.getElementById('currentDeptSelect');
+      if (deptSelect) deptSelect.value = '';
       await loadArchivesFromDB();
       const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
       syncModelSelect(savedModel);
@@ -823,23 +835,6 @@
       showToast(`"${target}" 순서가 ${direction === 'up' ? '위로' : '아래로'} 이동되었습니다.`, 'info');
     }
 
-    function buildDeptOrderButtons(deptName, idx, total) {
-      if (!deptName || deptName === '부서 미지정' || total <= 1) return '';
-      const escapedDept = escapeHtml(deptName).replace(/'/g, "\\'");
-      const isFirst = idx === 0;
-      const isLast = idx === total - 1;
-      return `
-        <div class="inline-flex items-center gap-1 mr-1">
-          <button type="button" title="부서 위로 이동" ${isFirst ? 'disabled' : ''}
-            onclick="moveDepartmentOrder('${escapedDept}', 'up')"
-            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">▲</button>
-          <button type="button" title="부서 아래로 이동" ${isLast ? 'disabled' : ''}
-            onclick="moveDepartmentOrder('${escapedDept}', 'down')"
-            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">▼</button>
-        </div>
-      `;
-    }
-
     function loadRosterFromStorage() {
       try {
         const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
@@ -877,9 +872,18 @@
 
     function renderRosterDatalist() {
       const dl = document.getElementById('rosterDatalist');
-      if (!dl) return;
-      const items = Array.from(new Set([...(state.councilors || []), ...(state.departments || [])]));
-      dl.innerHTML = items.map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+      if (dl) {
+        const items = Array.from(new Set([...(state.councilors || []), ...(state.departments || [])]));
+        dl.innerHTML = items.map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+      }
+      const deptSelect = document.getElementById('currentDeptSelect');
+      if (deptSelect) {
+        const prev = deptSelect.value;
+        const depts = Array.from(new Set(state.departments || []));
+        deptSelect.innerHTML = '<option value="">자동 감지 (AI 판단)</option>' +
+          depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+        if (depts.includes(prev)) deptSelect.value = prev;
+      }
     }
 
     function openRosterModal() {
@@ -1462,7 +1466,7 @@
         }
 
         const parts = [
-          { text: `첨부된 순천시의회 회의 실시간 구간(#${chunkNum}) 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 요약·생략 없이 발언 전체를 들리는 그대로 전문(Verbatim) 기록하세요. 의원명은 반드시 등록된 실명으로 표기하고, 집행부 답변자는 실명 없이 부서명만 표기하세요. 요구자료(materialRequests)는 의원이 실제로 요구한 자료만 추출하고, 요구하지 않은 내용이나 추정 항목은 절대 넣지 마세요.${contextHint}` },
+          { text: `첨부된 순천시의회 회의 실시간 구간(#${chunkNum}) 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 요약·생략 없이 발언 전체를 들리는 그대로 전문(Verbatim) 기록하세요. 전체 회의록(transcript)의 발언자(speaker)는 의원은 "OOO 위원장 / OOO 부위원장 / OOO 위원", 집행부는 실명 없이 "부서명+직책"(예: 총무과장, 문화예술과장, 농업기술센터소장 등) 형식으로 표기하세요. 요구자료(materialRequests)는 의원이 직접 제출을 요구했거나("자료 제출해 달라", "달라", "요구한다" 등) 집행부·부서가 자발적으로 제출하겠다고 명시한("별도로 제출하겠다", "서면으로 드리겠다", "제출해 드리겠다" 등) 자료만 추출하세요. 단순 질의·답변, 일반 설명, 검토 의견, 향후 조치 계획, 추정·가정·보완 필요 항목은 절대 포함하지 말고 해당 없으면 빈 배열([])로 반환하세요.${contextHint}` },
           audioPart
         ];
 
@@ -1640,7 +1644,7 @@
 
         let targetBlob = blob;
         let mimeType = getAudioMimeType(targetBlob, effectiveName);
-        const promptText = '첨부된 순천시의회 회의 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 절대로 요약하거나 생략하지 말고 발화자의 발언을 들리는 그대로 전문(Verbatim) 전체 기록하세요. 의원명은 반드시 등록된 실명으로 표기하고, 집행부 답변자는 실명 없이 부서명만 표기하세요. 요구자료(materialRequests)는 의원이 실제로 제출을 요구한 자료만 추출하고, 추정하거나 임의로 추가하지 마세요.';
+        const promptText = '첨부된 순천시의회 회의 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 절대로 요약하거나 생략하지 말고 발화자의 발언을 들리는 그대로 전문(Verbatim) 전체 기록하세요. 전체 회의록(transcript)의 발언자(speaker)는 의원은 "OOO 위원장 / OOO 부위원장 / OOO 위원", 집행부는 실명 없이 "부서명+직책"(예: 총무과장, 문화예술과장, 농업기술센터소장 등) 형식으로 표기하세요. 요구자료(materialRequests)는 의원이 직접 제출을 요구했거나("자료 제출해 달라", "달라", "요구한다" 등) 집행부·부서가 자발적으로 제출하겠다고 명시한("별도로 제출하겠다", "서면으로 드리겠다", "제출해 드리겠다" 등) 자료만 추출하세요. 단순 질의·답변, 일반 설명, 검토 의견, 향후 조치 계획, 추정·가정·보완 필요 항목은 절대 포함하지 말고 해당 없으면 빈 배열([])로 반환하세요.';
 
         const runAnalysis = async (currentBlob, currentMime, currentName) => {
           const useFileApi = currentBlob.size > FILE_API_THRESHOLD_BYTES;
@@ -1894,16 +1898,16 @@ ${state.departments.join(', ')}
 
 [필수 작성 규칙]
 1. transcript(전체 회의록): 절대로 요약하거나 생략하지 말고, 들리는 그대로 전문(Verbatim)을 시간순으로 기록하세요. 단, 발화자의 망설임이나 말버릇인 필러워드(어..., 음..., 저..., 그..., 아..., 에..., 예예, 네네 등)는 제거하고 가독성 있게 정리하되, '저희', '그동안', '어제' 등 의미가 있는 단어와 숫자·고유명사·발언 취지는 절대 누락하지 마세요.
-2. 의원 발언자는 반드시 등록된 실명(예: 홍길동 의원)으로 표기하세요.
-3. 집행부 답변자는 실명 없이 부서명(예: 총무과)으로만 표기하세요.
-4. materialRequests(요구자료): 의원이 발언 중에 직접 제출을 요구한 자료만 엄격하게 추출하세요. 추정하거나 임의로 추가하지 마세요. 요구가 없으면 빈 배열([])로 두세요.
+2. 전체 회의록(transcript)의 발언자(speaker)는 의원은 "OOO 위원장 / OOO 부위원장 / OOO 위원", 집행부는 실명 없이 "부서명+직책"(예: 총무과장, 문화예술과장, 농업기술센터소장 등) 형식으로 표기하세요.
+3. inquiries(질의)·answers(답변)·materialRequests(요구자료)에서는 의원 실명과 등록된 부서명으로 표기하세요.
+4. materialRequests(요구자료): 의원이 발언 중에 직접 제출을 요구한 자료(예: "~제출해 달라", "~자료 요구한다", "~달라") 또는 집행부/부서가 자발적으로 제출하겠다고 명시한 자료(예: "~별도로 제출하겠다", "~서면으로 드리겠다", "~제출해 드리겠다")만 엄격하게 추출하세요. 단순 질의·답변, 일반 설명, 검토 의견, 향후 조치 계획, 추정·가정·보완 필요 항목은 절대 포함하지 말고 해당 없으면 빈 배열([])로 두세요.
 5. inquiries(질의)와 answers(답변)는 반드시 같은 개수·같은 순서로 1:1 대응되게 작성하세요. 같은 부서가 여러 번 답변한 경우에도 하나로 묶지 말고 각 질의 주제에 맞는 개별 답변을 따로 작성하세요.
 6. 반드시 아래 JSON 스키마만 출력하세요(마크다운 코드블록 금지).
 
 {
   "summary": "회의 전체 핵심 요약",
   "transcript": [
-    { "timestamp": "00:00", "speaker": "발언자명 또는 부서명", "department": "관련 부서명(해당 시)", "content": "발언 전문" }
+    { "timestamp": "00:00", "speaker": "OOO 위원장 / OOO 부위원장 / OOO 위원 / 부서명+직책", "department": "관련 부서명(해당 시)", "content": "발언 전문" }
   ],
   "inquiries": [
     { "councilor": "의원 실명", "category": "질의 분류", "targetDepartment": "대상 부서명", "summary": "질의 주제 요약", "detail": "질의 상세 내용" }
@@ -1984,6 +1988,65 @@ ${state.departments.join(', ')}
           ? parsed.materialRequests.filter(Boolean).map(r => ({ ...r, verified: Boolean(r.verified) }))
           : []
       };
+
+      // 진행 부서가 고정된 경우 AI 응답의 모든 부서명을 강제로 통일 (의회사무국 등 오분류 원천 차단)
+      const lockedDept = (document.getElementById('currentDeptSelect')?.value || '').trim();
+      if (lockedDept) {
+        result.transcript = result.transcript.map(item => ({
+          ...item,
+          department: lockedDept
+        }));
+        result.inquiries = result.inquiries.map(item => ({
+          ...item,
+          targetDepartment: lockedDept
+        }));
+        result.answers = result.answers.map(item => ({
+          ...item,
+          department: lockedDept
+        }));
+        result.materialRequests = result.materialRequests.map(item => ({
+          ...item,
+          department: lockedDept
+        }));
+      } else {
+        // 자동 감지 모드: 집행부 주 피감부서가 1개뿐인데 초반 진행 멘트 등이 '의회사무국'으로 섞인 경우 자동 통합
+        const nonCouncilDepts = new Set();
+        const collectDept = (d) => {
+          const name = String(d || '').trim();
+          if (name && name !== '의회사무국' && name !== '부서 미지정') {
+            nonCouncilDepts.add(name);
+          }
+        };
+        result.transcript.forEach(item => collectDept(item?.department));
+        result.inquiries.forEach(item => collectDept(item?.targetDepartment));
+        result.answers.forEach(item => collectDept(item?.department));
+        result.materialRequests.forEach(item => collectDept(item?.department));
+
+        if (nonCouncilDepts.size === 1) {
+          const primaryDept = Array.from(nonCouncilDepts)[0];
+          const replaceIfCouncilOffice = (d) => {
+            const name = String(d || '').trim();
+            return (!name || name === '의회사무국' || name === '부서 미지정') ? primaryDept : name;
+          };
+          result.transcript = result.transcript.map(item => ({
+            ...item,
+            department: replaceIfCouncilOffice(item?.department)
+          }));
+          result.inquiries = result.inquiries.map(item => ({
+            ...item,
+            targetDepartment: replaceIfCouncilOffice(item?.targetDepartment)
+          }));
+          result.answers = result.answers.map(item => ({
+            ...item,
+            department: replaceIfCouncilOffice(item?.department)
+          }));
+          result.materialRequests = result.materialRequests.map(item => ({
+            ...item,
+            department: replaceIfCouncilOffice(item?.department)
+          }));
+        }
+      }
+
       return sanitizeTranscriptData(result);
     }
 
@@ -2019,6 +2082,61 @@ ${state.departments.join(', ')}
       populateFilterSelect(true, prevSpeaker, trimmed);
       renderActiveTab();
       showToast(`발언자명이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function unifyAllDepartments(targetDept) {
+      const dept = String(targetDept || '').trim();
+      if (!dept || dept === '부서 미지정' || !state.data) return;
+
+      if (Array.isArray(state.data.transcript)) {
+        state.data.transcript = state.data.transcript.map(item => ({
+          ...item,
+          department: dept
+        }));
+      }
+      if (Array.isArray(state.data.inquiries)) {
+        state.data.inquiries = state.data.inquiries.map(item => ({
+          ...item,
+          targetDepartment: dept
+        }));
+      }
+      if (Array.isArray(state.data.answers)) {
+        state.data.answers = state.data.answers.map(item => ({
+          ...item,
+          department: dept
+        }));
+      }
+      if (Array.isArray(state.data.materialRequests)) {
+        state.data.materialRequests = state.data.materialRequests.map(item => ({
+          ...item,
+          department: dept
+        }));
+      }
+
+      setDirtyState(true);
+      populateFilterSelect(false);
+      renderActiveTab();
+      showToast(`전체 회의록·Q&A·요구자료의 부서를 "${dept}"(으)로 일괄 통일했습니다.`, 'success');
+    }
+
+    function buildDeptOrderButtons(deptName, idx, total) {
+      if (!deptName || deptName === '부서 미지정' || total <= 1) return '';
+      const escapedDept = escapeHtml(deptName).replace(/'/g, "\\'");
+      const isFirst = idx === 0;
+      const isLast = idx === total - 1;
+      return `
+        <div class="inline-flex items-center gap-1 mr-1">
+          <button type="button" title="모든 항목을 이 부서로 통일"
+            onclick="unifyAllDepartments('${escapedDept}')"
+            class="px-2 py-0.5 rounded bg-emerald-500/80 hover:bg-emerald-500 text-white text-[10px] font-bold leading-none transition mr-0.5">이 부서로 통일</button>
+          <button type="button" title="부서 위로 이동" ${isFirst ? 'disabled' : ''}
+            onclick="moveDepartmentOrder('${escapedDept}', 'up')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">▲</button>
+          <button type="button" title="부서 아래로 이동" ${isLast ? 'disabled' : ''}
+            onclick="moveDepartmentOrder('${escapedDept}', 'down')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">▼</button>
+        </div>
+      `;
     }
 
     function updateTranscriptDepartment(index, newDept) {
@@ -3029,7 +3147,19 @@ ${state.departments.join(', ')}
         const inputEl = document.getElementById('archiveTitleInput');
         const customTitle = (inputEl?.value || '').trim();
         const now = new Date();
-        const defaultTitle = `순천시의회 회의록 (${now.toLocaleDateString('ko-KR')} ${now.toTimeString().slice(0, 5)})`;
+        const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const deptSet = new Set();
+        const collectDept = (d) => {
+          const name = String(d || '').trim();
+          if (name && name !== '부서 미지정') deptSet.add(name);
+        };
+        (state.data.transcript || []).forEach(t => collectDept(t?.department));
+        (state.data.inquiries || []).forEach(i => collectDept(i?.targetDepartment));
+        (state.data.answers || []).forEach(a => collectDept(a?.department));
+        (state.data.materialRequests || []).forEach(r => collectDept(r?.department));
+        const deptList = Array.from(deptSet).sort((a, b) => compareByDeptOrder(a, b));
+        const deptLabel = deptList.length > 0 ? deptList.join(', ') : '부서 미확인';
+        const defaultTitle = `${dateStr} ${deptLabel}`;
         const id = `arc_${Date.now()}`;
         let hasAudio = false;
         let audioFilename = '';
@@ -3812,14 +3942,62 @@ ${state.departments.join(', ')}
         .trim();
     }
 
+    function sanitizeMaterialRequests(requests) {
+      if (!Array.isArray(requests)) return [];
+
+      const emptyOrPlaceholderRegex = /^(없음|해당\s*없음|미요구|요구\s*없음|자료\s*없음|추정|가정|미정|불명|n\/a|none|-+)$/i;
+      const standaloneNonRequestRegex = /^(단순\s*검토|구두\s*답변만?|추정\s*자료|요구\s*없음|해당\s*없음|일반\s*설명|향후\s*조치\s*계획|검토\s*의견|보완\s*필요)(\s*(사항|의견|내용|자료))?$/i;
+      const explicitCommitmentOrDemandRegex = /(제출|서면|보고서|자료|명단|내역|현황|계획서|증빙|계약서|원가|대장|목록).*(요구|달라|주시|부탁|제출하|드리겠|보내겠|올리겠|나누겠)|(요구|달라|제출하|드리겠|보내겠|올리겠).*(자료|서면|명단|내역|현황|계획서|증빙)/;
+
+      return requests.filter((item) => {
+        if (!item || typeof item !== 'object') return false;
+        const docName = String(item.documentName || '').trim();
+        const detailScope = String(item.detailScope || '').trim();
+        const deadline = String(item.deadline || '').trim();
+        const combined = `${docName} ${detailScope}`.trim();
+
+        if (!docName && !detailScope) return false;
+        if (emptyOrPlaceholderRegex.test(docName) && (!detailScope || emptyOrPlaceholderRegex.test(detailScope))) {
+          return false;
+        }
+        if (standaloneNonRequestRegex.test(docName) && (!detailScope || standaloneNonRequestRegex.test(detailScope))) {
+          return false;
+        }
+        if (standaloneNonRequestRegex.test(combined)) {
+          return false;
+        }
+        if (/^(단순\s*검토|구두\s*답변만?|추정\s*자료|요구\s*없음|해당\s*없음)$/i.test(docName) && !deadline) {
+          return false;
+        }
+        // 명시적 제출/요구 키워드가 전혀 없고, 단순 설명·조치·검토 뉘앙스만 있는 경우 제외
+        if (
+          !explicitCommitmentOrDemandRegex.test(combined) &&
+          /(검토\s*의견|향후\s*조치|구두\s*답변|추정|가정|보완\s*필요)/.test(combined) &&
+          !/(제출|별도|서면|명단|내역|현황|자료)/.test(docName)
+        ) {
+          return false;
+        }
+        return true;
+      }).map((item) => ({
+        ...item,
+        documentName: String(item.documentName || '').trim(),
+        detailScope: String(item.detailScope || '').trim(),
+        deadline: String(item.deadline || '').trim(),
+        verified: Boolean(item.verified)
+      }));
+    }
+
     function sanitizeTranscriptData(parsed) {
       const removeFillers = document.getElementById('removeFillersToggle')?.checked ?? true;
-      if (!removeFillers || !parsed) return parsed;
-      if (Array.isArray(parsed.transcript)) {
+      if (!parsed) return parsed;
+      if (removeFillers && Array.isArray(parsed.transcript)) {
         parsed.transcript = parsed.transcript.map(item => ({
           ...item,
           content: cleanFillerWords(item?.content || '')
         }));
+      }
+      if (Array.isArray(parsed.materialRequests)) {
+        parsed.materialRequests = sanitizeMaterialRequests(parsed.materialRequests);
       }
       return parsed;
     }
