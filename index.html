@@ -46,7 +46,8 @@
     html.dark .bg-slate-100 { background-color: #1e293b !important; }
     html.dark .bg-slate-200 { background-color: #334155 !important; }
     html.dark .bg-blue-50, html.dark .bg-blue-50\/70 { background-color: #172554 !important; }
-    html.dark .border-slate-200, html.dark .border-slate-300, html.dark .border-blue-100, html.dark .border-emerald-100, html.dark .border-blue-200\/80, html.dark .border-blue-200\/60 { border-color: #334155 !important; }
+    html.dark .bg-amber-50, html.dark .bg-amber-50\/70 { background-color: #451a03 !important; }
+    html.dark .border-slate-200, html.dark .border-slate-300, html.dark .border-blue-100, html.dark .border-emerald-100, html.dark .border-amber-200, html.dark .border-blue-200\/80, html.dark .border-blue-200\/60 { border-color: #334155 !important; }
     html.dark .text-slate-800, html.dark .text-slate-700 { color: #f1f5f9 !important; }
     html.dark .text-slate-600, html.dark .text-slate-500 { color: #cbd5e1 !important; }
     html.dark .text-slate-400 { color: #94a3b8 !important; }
@@ -55,6 +56,9 @@
       background-color: #0f172a !important;
       color: #f1f5f9 !important;
       border-color: #475569 !important;
+    }
+    html.dark input:focus, html.dark select:focus, html.dark textarea:focus {
+      border-color: #60a5fa !important;
     }
     html.dark ::-webkit-scrollbar-track { background: #1e293b; }
     html.dark ::-webkit-scrollbar-thumb { background: #475569; }
@@ -79,6 +83,10 @@
       </div>
 
       <div class="flex items-center gap-2 flex-wrap">
+        <span id="unsavedBadge" class="hidden px-2.5 py-1 rounded-xl bg-rose-500/90 text-white text-[11px] font-bold shadow-sm">
+          수정됨 (미저장)
+        </span>
+
         <button id="darkModeBtn" onclick="toggleDarkMode()" title="다크모드 전환"
           class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
           <svg id="darkModeIconMoon" class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -151,6 +159,14 @@
             <span class="w-5 h-5 rounded-full bg-navy-900 text-white text-[11px] flex items-center justify-center">2</span>
             탭 오디오 공유 & AI 분석
           </span>
+          <span id="pendingChunkBadge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+            대기 청크: 0개
+          </span>
+        </div>
+
+        <!-- iPad / 탭 공유 미지원 환경 안내 배너 -->
+        <div id="deviceCompatibilityNotice" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-800 leading-relaxed">
+          <b>아이패드 / 모바일 안내:</b> 현재 브라우저에서는 <b>탭 오디오 공유</b>가 제한됩니다. 아래의 <b>마이크 직접 녹음</b> 또는 <b>녹음 파일 업로드</b>를 이용해 주세요.
         </div>
 
         <div>
@@ -250,7 +266,7 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
             </svg>
-            녹음 오디오 저장 (.m4a)
+            녹음 오디오 저장
           </button>
 
           <label class="w-full py-2 px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 text-slate-600 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition">
@@ -284,19 +300,25 @@
         </button>
 
         <div class="space-y-2 pt-1">
+          <!-- 필터 반영 내보내기 옵션 추가 -->
+          <label class="flex items-center justify-between cursor-pointer bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+            <span class="text-[11px] font-semibold text-slate-700">현재 필터·검색 결과만 내보내기</span>
+            <input id="exportFilteredOnlyToggle" type="checkbox" class="w-3.5 h-3.5 accent-blue-600 rounded" />
+          </label>
+
           <div class="grid grid-cols-3 gap-1.5">
             <button onclick="exportToExcel('all')" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
               엑셀 통합
             </button>
-            <button onclick="exportToHwpx('all')" class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
-              HWPX 통합
+            <button onclick="exportToHwpx('all')" title="한글에서 열리는 HTML 호환 문서(.hwpx)로 내보냅니다." class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
+              한글호환 통합
             </button>
             <button onclick="exportToPDF('all')" class="py-2.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
               PDF 통합
             </button>
           </div>
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
-            <p class="text-[11px] font-bold text-slate-600">항목별 개별 다운로드</p>
+            <p class="text-[11px] font-bold text-slate-600">항목별 개별 다운로드 <span class="text-[10px] font-normal text-slate-400">(.hwpx는 HTML 호환 형식, 공식 제출 전 확인 권장)</span></p>
             <div class="grid grid-cols-3 gap-1.5 text-[11px]">
               <button onclick="exportToExcel('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
                 회의록 .xlsx
@@ -307,13 +329,13 @@
               <button onclick="exportToExcel('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
                 요구자료 .xlsx
               </button>
-              <button onclick="exportToHwpx('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+              <button onclick="exportToHwpx('transcript')" title="한글 HTML 호환 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
                 회의록 .hwpx
               </button>
-              <button onclick="exportToHwpx('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+              <button onclick="exportToHwpx('qa')" title="한글 HTML 호환 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
                 Q&A .hwpx
               </button>
-              <button onclick="exportToHwpx('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
+              <button onclick="exportToHwpx('requests')" title="한글 HTML 호환 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
                 요구자료 .hwpx
               </button>
               <button onclick="exportToPDF('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
@@ -363,11 +385,14 @@
           </button>
         </div>
 
-        <div class="flex items-center gap-2 pb-2">
+        <div class="flex items-center gap-2 pb-2 flex-wrap">
+          <span id="filteredCountBadge" class="hidden text-[11px] px-2 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-bold whitespace-nowrap">
+            0건 표시
+          </span>
           <select id="speakerFilterSelect" onchange="renderActiveTab()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="all">전체 의원/부서</option>
           </select>
-          <input id="searchInput" oninput="renderActiveTab()" type="text" placeholder="키워드 검색..."
+          <input id="searchInput" oninput="debouncedRenderActiveTab()" type="text" placeholder="키워드 검색..."
             class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-36 sm:w-44" />
         </div>
       </div>
@@ -432,12 +457,21 @@
       </div>
       <div class="p-5 space-y-4">
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
-          <input id="apiKeyInput" type="password" placeholder="AIza..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
-          <p class="text-[11px] text-slate-500 mt-1">비워 두면 실행 환경 기본 키를 사용합니다. 입력 시 브라우저에만 저장됩니다.</p>
+          <label for="apiKeyInput" class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
+          <div class="flex gap-1.5">
+            <input id="apiKeyInput" type="password" placeholder="AIza..." class="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+            <button type="button" id="toggleApiKeyVisibilityBtn" onclick="toggleApiKeyVisibility()"
+              class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-600 text-xs font-semibold whitespace-nowrap transition">
+              표시
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1.5">비워 두면 실행 환경 기본 키를 사용합니다.</p>
+          <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2 leading-relaxed">
+            <b>보안 안내:</b> 입력한 API 키는 브라우저 <code>localStorage</code>에 평문으로 저장됩니다. 공용 PC에서는 사용 후 반드시 아래 <b>키 삭제</b> 버튼을 눌러 주세요.
+          </p>
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">AI 분석 모델 선택</label>
+          <label for="geminiModelSelect" class="block text-xs font-bold text-slate-700 mb-1">AI 분석 모델 선택</label>
           <select id="geminiModelSelect" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="auto">자동 모드 (권장 · gemini-3-flash-preview)</option>
             <option value="gemini-3-flash-preview">gemini-3-flash-preview (고속·멀티모달)</option>
@@ -474,11 +508,15 @@
             JSON 가져오기
             <input type="file" accept=".json,application/json" class="hidden" onchange="importArchivesJson(event)" />
           </label>
+          <span id="archiveStorageUsage" class="text-[11px] text-slate-500 ml-1"></span>
         </div>
         <button onclick="closeArchiveModal()" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">닫기</button>
       </div>
     </div>
   </div>
+
+  <!-- 의원·부서 자동완성 데이터리스트 -->
+  <datalist id="rosterDatalist"></datalist>
 
   <!-- 로딩 오버레이 -->
   <div id="loadingOverlay" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
@@ -555,7 +593,8 @@
       departments: [...DEFAULT_DEPARTMENTS],
       activeTab: 'transcript',
       data: null,
-      archives: []
+      archives: [],
+      isDirty: false
     };
 
     // 오디오 캡처, 분석, 저장 상태 변수
@@ -569,54 +608,92 @@
     let activeStream = null;
     let isAutoWaiting = false;
     let isRecordingNow = false;
-    let isAnalyzing = false;
+    let activeAnalysisJobs = 0;
     let isSaving = false;
     let silenceSeconds = 0;
     let lastRecordedBlob = null;
     let lastRecordedFilename = '';
     let chunkIntervalTimer = null;
-    let allSessionChunks = [];
+    let sessionChunkRefs = [];
     let chunkIndexCounter = 0;
     let pendingChunkCount = 0;
     let pendingChunkQueue = Promise.resolve();
+    let searchDebounceTimer = null;
+    let currentSessionId = '';
+
     const VOICE_THRESHOLD = 10;
     const MIN_CHUNK_BYTES = 1024;
     const MAX_CHUNK_RETRIES = 2;
+    const MAX_IN_MEMORY_SESSION_CHUNKS = 24;
 
-    // 작업 중 탭 닫기/새로고침 경고
+    function syncAnalysisFlag() {
+      updatePendingChunkBadge();
+      const running = isAnyAnalysisRunning();
+      const statusText = document.getElementById('recordingStatusText');
+      if (statusText && !isRecordingNow && !isAutoWaiting && !running) {
+        if (statusText.textContent.includes('분석 중')) {
+          statusText.textContent = '분석 완료';
+        }
+      }
+    }
+
+    function isAnyAnalysisRunning() {
+      return activeAnalysisJobs > 0 || pendingChunkCount > 0;
+    }
+
     window.addEventListener('beforeunload', (e) => {
-      if (isAnalyzing || isSaving || isRecordingNow) {
+      if (isAnyAnalysisRunning() || isSaving || isRecordingNow || state.isDirty) {
         e.preventDefault();
         e.returnValue = '';
       }
     });
 
-    // 전역 오류 안전망 (예기치 못한 오류로 UI가 멈추는 현상 방지)
     window.addEventListener('error', (e) => {
       console.error('전역 오류:', e.error || e.message);
-      isAnalyzing = false;
+      activeAnalysisJobs = 0;
       isSaving = false;
+      syncAnalysisFlag();
       hideLoading();
     });
     window.addEventListener('unhandledrejection', (e) => {
       console.error('처리되지 않은 비동기 오류:', e.reason);
-      isAnalyzing = false;
+      activeAnalysisJobs = 0;
       isSaving = false;
+      syncAnalysisFlag();
       hideLoading();
     });
 
     // =========================================================================
-    // 2. 초기화 및 테마
+    // 2. 초기화 및 테마 / 디바이스 호환성 감지
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
       initTheme();
+      checkDeviceCompatibility();
       loadRosterFromStorage();
+      renderRosterDatalist();
       loadArchivesFromStorage();
       const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
       syncModelSelect(savedModel);
       updateArchiveBadge();
+      updatePendingChunkBadge();
       updateStats();
     });
+
+    function checkDeviceCompatibility() {
+      const supportsDisplayMedia = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const notice = document.getElementById('deviceCompatibilityNotice');
+      const btnStartTab = document.getElementById('btnStartTab');
+      if (!supportsDisplayMedia || isIOS) {
+        if (notice) notice.classList.remove('hidden');
+        if (btnStartTab && !supportsDisplayMedia) {
+          btnStartTab.disabled = true;
+          btnStartTab.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-400 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
+          btnStartTab.title = '현재 브라우저에서는 탭 오디오 공유가 지원되지 않습니다.';
+        }
+      }
+    }
 
     function initTheme() {
       const saved = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
@@ -643,9 +720,44 @@
       applyTheme(nextTheme);
     }
 
+    function setDirtyState(dirty) {
+      state.isDirty = Boolean(dirty);
+      const badge = document.getElementById('unsavedBadge');
+      if (badge) badge.classList.toggle('hidden', !state.isDirty);
+    }
+
     function openLivePage() {
       const url = (document.getElementById('liveUrlInput').value || '').trim() || 'https://www.sccouncil.go.kr/kr/cast/live.do';
       window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
+    function updatePendingChunkBadge() {
+      const badge = document.getElementById('pendingChunkBadge');
+      if (!badge) return;
+      if (pendingChunkCount > 0) {
+        badge.textContent = `대기 청크: ${pendingChunkCount}개`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function updateFilteredCountBadge(count, total) {
+      const badge = document.getElementById('filteredCountBadge');
+      if (!badge) return;
+      if (!state.data) {
+        badge.classList.add('hidden');
+        return;
+      }
+      badge.textContent = count === total ? `총 ${total}건` : `${count} / ${total}건`;
+      badge.classList.remove('hidden');
+    }
+
+    function debouncedRenderActiveTab() {
+      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => {
+        renderActiveTab();
+      }, 150);
     }
 
     // =========================================================================
@@ -686,6 +798,13 @@
       }
     }
 
+    function renderRosterDatalist() {
+      const dl = document.getElementById('rosterDatalist');
+      if (!dl) return;
+      const items = Array.from(new Set([...(state.councilors || []), ...(state.departments || [])]));
+      dl.innerHTML = items.map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+    }
+
     function openRosterModal() {
       document.getElementById('councilorTextarea').value = state.councilors.join('\n');
       document.getElementById('departmentTextarea').value = state.departments.join('\n');
@@ -709,6 +828,7 @@
       state.councilors = councilors;
       state.departments = departments;
       saveRosterToStorage();
+      renderRosterDatalist();
       closeRosterModal();
       showToast(`저장 완료: 의원 ${councilors.length}명, 부서 ${departments.length}개`, 'success');
     }
@@ -717,6 +837,7 @@
       state.councilors = [...DEFAULT_COUNCILORS];
       state.departments = [...DEFAULT_DEPARTMENTS];
       saveRosterToStorage();
+      renderRosterDatalist();
       document.getElementById('councilorTextarea').value = state.councilors.join('\n');
       document.getElementById('departmentTextarea').value = state.departments.join('\n');
       document.getElementById('councilorCountLabel').textContent = `${state.councilors.length}명`;
@@ -741,9 +862,24 @@
     }
 
     function openApiKeyModal() {
-      document.getElementById('apiKeyInput').value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+      const input = document.getElementById('apiKeyInput');
+      const toggleBtn = document.getElementById('toggleApiKeyVisibilityBtn');
+      if (input) {
+        input.value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+        input.type = 'password';
+      }
+      if (toggleBtn) toggleBtn.textContent = '표시';
       syncModelSelect(localStorage.getItem(MODEL_STORAGE_KEY) || 'auto');
       document.getElementById('apiKeyModal').classList.remove('hidden');
+    }
+
+    function toggleApiKeyVisibility() {
+      const input = document.getElementById('apiKeyInput');
+      const toggleBtn = document.getElementById('toggleApiKeyVisibilityBtn');
+      if (!input || !toggleBtn) return;
+      const isPassword = input.type === 'password';
+      input.type = isPassword ? 'text' : 'password';
+      toggleBtn.textContent = isPassword ? '숨김' : '표시';
     }
 
     function closeApiKeyModal() {
@@ -768,7 +904,7 @@
     }
 
     // =========================================================================
-    // 5. 탭 오디오 공유, 자동 감지, 녹음 & 파일 저장
+    // 5. 탭 오디오 공유, 자동 감지, 녹음 & 실시간 청크 안정화
     // =========================================================================
     function getPreferredRecorderMimeType() {
       const candidates = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm'];
@@ -801,10 +937,22 @@
       const btn = document.getElementById('btnDownloadAudio');
       if (btn) {
         btn.disabled = !blob;
+        btn.textContent = blob ? `녹음 오디오 저장 (.${finalExt})` : '녹음 오디오 저장';
         btn.className = blob
           ? 'w-full py-2 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer'
           : 'w-full py-2 px-4 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-not-allowed';
       }
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function downloadRecordedAudio() {
@@ -814,15 +962,8 @@
       }
       const fallbackExt = getExtensionFromMime(lastRecordedBlob.type);
       const dlName = lastRecordedFilename || `순천시의회_녹음_${new Date().toISOString().slice(0, 10)}.${fallbackExt}`;
-      const url = URL.createObjectURL(lastRecordedBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = dlName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast(`오디오 파일(${a.download})이 저장되었습니다.`, 'success');
+      triggerBlobDownload(lastRecordedBlob, dlName);
+      showToast(`오디오 파일(${dlName})이 저장되었습니다.`, 'success');
     }
 
     async function startTabAudioCapture() {
@@ -967,6 +1108,7 @@
       const btnStart = document.getElementById('btnStartTab');
       const btnStartMic = document.getElementById('btnStartMic');
       const btnStop = document.getElementById('btnStopMic');
+      const supportsDisplayMedia = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
       if (active) {
         btnStart.disabled = true;
         btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
@@ -977,8 +1119,10 @@
         btnStop.disabled = false;
         btnStop.className = 'w-full py-2.5 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm cursor-pointer';
       } else {
-        btnStart.disabled = false;
-        btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm';
+        if (supportsDisplayMedia) {
+          btnStart.disabled = false;
+          btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm';
+        }
         if (btnStartMic) {
           btnStartMic.disabled = false;
           btnStartMic.className = 'w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 transition shadow-sm';
@@ -1001,14 +1145,16 @@
 
     function beginRecording(stream, label) {
       audioChunks = [];
-      allSessionChunks = [];
+      sessionChunkRefs = [];
       chunkIndexCounter = 0;
+      currentSessionId = `sess_${Date.now()}`;
       isRecordingNow = true;
       silenceSeconds = 0;
       const isRealtime = document.getElementById('realtimeChunkToggle')?.checked;
 
       if (isRealtime) {
         state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
+        setDirtyState(false);
         updateStats();
         renderActiveTab();
       }
@@ -1039,6 +1185,109 @@
       }
     }
 
+    function recordSessionChunk(blob, mimeType) {
+      if (!blob || blob.size === 0) return;
+      const seq = sessionChunkRefs.length;
+      if (seq < MAX_IN_MEMORY_SESSION_CHUNKS) {
+        sessionChunkRefs.push({ seq, blob, mimeType });
+      } else {
+        const key = `${currentSessionId}_seg_${seq}`;
+        saveArchiveAudio(key, blob, `${key}.${getExtensionFromMime(mimeType)}`).catch(() => {});
+        sessionChunkRefs.push({ seq, dbKey: key, mimeType });
+      }
+    }
+
+    async function assembleSessionBlob(mimeFallback) {
+      const blobs = [];
+      for (const ref of sessionChunkRefs) {
+        if (ref.blob) {
+          blobs.push(ref.blob);
+        } else if (ref.dbKey) {
+          const rec = await getArchiveAudio(ref.dbKey);
+          if (rec?.blob) blobs.push(rec.blob);
+          await deleteArchiveAudio(ref.dbKey);
+        }
+      }
+      sessionChunkRefs = [];
+
+      // 단일 청크는 그대로 반환하여 컨테이너 무결성을 유지한다.
+      if (blobs.length <= 1) {
+        return blobs[0] || new Blob([], { type: mimeFallback });
+      }
+
+      // 다중 청크는 플레이어 탐색/재생 시간 깨짐을 방지하기 위해 16kHz 모노 WAV로 안전하게 병합 시도한다.
+      try {
+        return await mergeAudioBlobsToWav(blobs);
+      } catch (err) {
+        console.warn('WAV 병합 실패, 원본 Blob 단순 병합으로 폴백:', err);
+        return new Blob(blobs, { type: mimeFallback });
+      }
+    }
+
+    async function mergeAudioBlobsToWav(blobs) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const decodeCtx = new AudioCtx();
+      const targetRate = 16000;
+      const decodedSegments = [];
+      let totalSamples = 0;
+
+      try {
+        for (const b of blobs) {
+          const arr = await b.arrayBuffer();
+          const buf = await decodeCtx.decodeAudioData(arr);
+          const length = Math.max(1, Math.ceil(buf.duration * targetRate));
+          const offlineCtx = new OfflineAudioContext(1, length, targetRate);
+          const src = offlineCtx.createBufferSource();
+          src.buffer = buf;
+          src.connect(offlineCtx.destination);
+          src.start(0);
+          const rendered = await offlineCtx.startRendering();
+          const ch = rendered.getChannelData(0);
+          decodedSegments.push(ch);
+          totalSamples += ch.length;
+        }
+      } finally {
+        decodeCtx.close().catch(() => {});
+      }
+
+      const wavBuffer = new ArrayBuffer(44 + totalSamples * 2);
+      const view = new DataView(wavBuffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + totalSamples * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, totalSamples * 2, true);
+
+      let offset = 44;
+      for (const seg of decodedSegments) {
+        for (let i = 0; i < seg.length; i++) {
+          const s = Math.max(-1, Math.min(1, seg[i]));
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          offset += 2;
+        }
+      }
+
+      return new Blob([wavBuffer], { type: 'audio/wav' });
+    }
+
+    function enqueueChunkAnalysis(blob, chunkNum) {
+      pendingChunkCount++;
+      updatePendingChunkBadge();
+      pendingChunkQueue = pendingChunkQueue.then(() => analyzeChunkAndAppend(blob, chunkNum));
+      return pendingChunkQueue;
+    }
+
     function startMediaRecorderSegment(stream) {
       const localChunks = [];
       const preferredMime = getPreferredRecorderMimeType();
@@ -1048,7 +1297,6 @@
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
           localChunks.push(e.data);
-          allSessionChunks.push(e.data);
         }
       };
       recorder._localChunks = localChunks;
@@ -1064,11 +1312,22 @@
       const mimeType = oldRecorder.mimeType || 'audio/webm';
 
       oldRecorder.onstop = () => {
-        const chunkBlob = new Blob(segmentChunks, { type: mimeType });
-        if (chunkBlob.size >= MIN_CHUNK_BYTES) {
-          chunkIndexCounter++;
-          const idx = chunkIndexCounter;
-          pendingChunkQueue = pendingChunkQueue.then(() => analyzeChunkAndAppend(chunkBlob, idx));
+        try {
+          const chunkBlob = new Blob(segmentChunks, { type: mimeType });
+          if (chunkBlob.size >= MIN_CHUNK_BYTES) {
+            recordSessionChunk(chunkBlob, mimeType);
+            chunkIndexCounter++;
+            const idx = chunkIndexCounter;
+            enqueueChunkAnalysis(chunkBlob, idx);
+          } else {
+            console.info(`빈/무음 청크 스킵 (${chunkBlob.size} bytes)`);
+          }
+        } catch (err) {
+          console.error('청크 Blob 생성 오류:', err);
+        } finally {
+          if (isRecordingNow && activeStream === stream) {
+            startMediaRecorderSegment(stream);
+          }
         }
       };
 
@@ -1076,16 +1335,17 @@
         oldRecorder.stop();
       } catch (e) {
         console.warn('이전 청크 레코더 종료 오류:', e);
+        if (isRecordingNow && activeStream === stream) {
+          startMediaRecorderSegment(stream);
+        }
       }
-      startMediaRecorderSegment(stream);
     }
 
     async function analyzeChunkAndAppend(blob, chunkNum) {
-      if (!blob || blob.size < MIN_CHUNK_BYTES) return;
-      pendingChunkCount++;
-      isAnalyzing = true;
-      showToast(`실시간 ${chunkNum}번 구간 AI 분석 중...`, 'info');
+      activeAnalysisJobs++;
       try {
+        if (!blob || blob.size < MIN_CHUNK_BYTES) return;
+        showToast(`실시간 ${chunkNum}번 구간 AI 분석 중...`, 'info');
         const base64Data = await blobToBase64(blob);
         const mimeType = getAudioMimeType(blob);
         const recentTranscript = (state.data?.transcript || []).slice(-2)
@@ -1108,7 +1368,7 @@
           } catch (err) {
             lastError = err;
             if (attempt < MAX_CHUNK_RETRIES) {
-              const delayMs = 1500 * (attempt + 1);
+              const delayMs = 2000 * Math.pow(2, attempt);
               showToast(`실시간 ${chunkNum}번 구간 재시도 중... (${attempt + 1}/${MAX_CHUNK_RETRIES})`, 'info');
               await new Promise(resolve => setTimeout(resolve, delayMs));
             }
@@ -1119,32 +1379,44 @@
         if (!state.data) {
           state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
         }
+        if (!state.data.summary && parsed.summary) {
+          state.data.summary = parsed.summary;
+        }
         const appendUnique = (target, items, keyFn) => {
           if (!Array.isArray(items) || items.length === 0) return;
-          const seen = new Set(target.map(keyFn));
-          for (const item of items) {
-            const k = keyFn(item);
+          const seen = new Set(target.map((item, idx) => keyFn(item, idx)));
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            const k = keyFn(item, `new_${chunkNum}_${i}`);
             if (!seen.has(k)) {
               seen.add(k);
               target.push(item);
             }
           }
         };
-        appendUnique(state.data.transcript, parsed.transcript, t => `${(t.speaker || '').trim()}|${(t.content || '').trim().slice(0, 60)}`);
-        appendUnique(state.data.inquiries, parsed.inquiries, i => `${(i.councilor || '').trim()}|${(i.summary || '').trim()}`);
-        appendUnique(state.data.answers, parsed.answers, a => `${(a.councilor || '').trim()}|${(a.department || '').trim()}|${(a.summary || '').trim()}`);
-        appendUnique(state.data.materialRequests, parsed.materialRequests, r => `${(r.councilor || '').trim()}|${(r.department || '').trim()}|${(r.documentName || '').trim()}`);
+        appendUnique(state.data.transcript, parsed.transcript, (t, idx) => {
+          const content = (t.content || '').trim();
+          const speaker = (t.speaker || '').trim();
+          return content.length >= 25
+            ? `${speaker}|${(t.timestamp || '').trim()}|${content.slice(0, 60)}`
+            : `short_${idx}_${speaker}_${content}`;
+        });
+        appendUnique(state.data.inquiries, parsed.inquiries, (i) => `${(i.councilor || '').trim()}|${(i.summary || '').trim()}`);
+        appendUnique(state.data.answers, parsed.answers, (a) => `${(a.councilor || '').trim()}|${(a.department || '').trim()}|${(a.summary || '').trim()}`);
+        appendUnique(state.data.materialRequests, parsed.materialRequests, (r) => `${(r.councilor || '').trim()}|${(r.department || '').trim()}|${(r.documentName || '').trim()}`);
 
-        populateFilterSelect();
+        populateFilterSelect(true);
         updateStats();
         renderActiveTab();
+        setDirtyState(true);
         showToast(`실시간 ${chunkNum}번 구간 회의록이 누적되었습니다.`, 'success');
       } catch (e) {
         console.error(e);
         showToast(`실시간 ${chunkNum}번 구간 분석 실패 (재시도 초과)`, 'error');
       } finally {
+        activeAnalysisJobs = Math.max(0, activeAnalysisJobs - 1);
         pendingChunkCount = Math.max(0, pendingChunkCount - 1);
-        if (pendingChunkCount === 0) isAnalyzing = false;
+        syncAnalysisFlag();
       }
     }
 
@@ -1169,25 +1441,27 @@
       const mimeFallback = recorderToStop.mimeType || 'audio/webm';
       recorderToStop.onstop = async () => {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const ext = getExtensionFromMime(mimeFallback);
         if (isRealtime) {
           const lastChunkBlob = new Blob(finalSegmentChunks, { type: mimeFallback });
-          const fullBlob = new Blob(allSessionChunks, { type: mimeFallback });
-          setLastRecordedAudio(fullBlob, `순천시의회_실시간녹음_${stamp}.${ext}`);
           if (lastChunkBlob.size >= MIN_CHUNK_BYTES) {
+            recordSessionChunk(lastChunkBlob, mimeFallback);
             chunkIndexCounter++;
             const idx = chunkIndexCounter;
-            pendingChunkQueue = pendingChunkQueue.then(() => analyzeChunkAndAppend(lastChunkBlob, idx));
+            enqueueChunkAnalysis(lastChunkBlob, idx);
           }
           await pendingChunkQueue;
+          const fullBlob = await assembleSessionBlob(mimeFallback);
+          const finalExt = getExtensionFromMime(fullBlob.type || mimeFallback);
+          setLastRecordedAudio(fullBlob, `순천시의회_실시간녹음_${stamp}.${finalExt}`);
           resetCaptureUI('실시간 분석 완료');
           if (document.getElementById('autoArchiveToggle')?.checked && state.data) {
             await saveCurrentToArchive();
           }
         } else {
           const blob = new Blob(finalSegmentChunks, { type: mimeFallback });
+          const ext = getExtensionFromMime(mimeFallback);
           setLastRecordedAudio(blob, `순천시의회_녹음_${stamp}.${ext}`);
-          await analyzeAudioBlob(blob);
+          await analyzeAudioBlob(blob, lastRecordedFilename);
         }
       };
       recorderToStop.stop();
@@ -1199,13 +1473,17 @@
       if (!file) return;
       event.target.value = '';
 
+      if (isAnyAnalysisRunning()) {
+        showToast('현재 AI 분석이 진행 중입니다. 완료된 뒤 다시 업로드해 주세요.', 'error');
+        return;
+      }
+
       if (file.size === 0) {
         showToast('파일 크기가 0바이트입니다. iCloud Drive 파일이라면 먼저 기기에 내려받은 뒤 다시 선택해 주세요.', 'error');
         return;
       }
 
       try {
-        // 아이패드 Safari에서 미다운로드/권한 오류를 조기 감지하기 위해 첫 64바이트 읽기 테스트
         await file.slice(0, Math.min(64, file.size)).arrayBuffer();
       } catch (readErr) {
         console.error('파일 읽기 테스트 실패:', readErr);
@@ -1215,14 +1493,15 @@
       }
 
       setLastRecordedAudio(file, file.name);
-      await analyzeAudioBlob(file);
+      await analyzeAudioBlob(file, file.name);
     }
 
-    async function analyzeAudioBlob(blob) {
+    async function analyzeAudioBlob(blob, fallbackName = '') {
       const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
-      isAnalyzing = true;
+      activeAnalysisJobs++;
       const savedKey = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
       let uploadedFileName = null;
+      const effectiveName = blob.name || fallbackName || lastRecordedFilename || `suncheon_audio_${Date.now()}.m4a`;
 
       try {
         if (!savedKey && blob.size > 15 * 1024 * 1024) {
@@ -1231,10 +1510,10 @@
         }
 
         let targetBlob = blob;
-        let mimeType = getAudioMimeType(targetBlob);
+        let mimeType = getAudioMimeType(targetBlob, effectiveName);
         const promptText = '첨부된 순천시의회 회의 오디오를 전사하고 전체 회의록, 의원별 질의, 부서 답변, 요구자료를 JSON으로 정리해 주세요. 전체 회의록(transcript)은 절대로 요약하거나 생략하지 말고 발화자의 발언을 들리는 그대로 전문(Verbatim) 전체 기록하세요. 의원명은 반드시 등록된 실명으로 표기하고, 집행부 답변자는 실명 없이 부서명만 표기하세요. 요구자료(materialRequests)는 의원이 실제로 제출을 요구한 자료만 추출하고, 추정하거나 임의로 추가하지 마세요.';
 
-        const runAnalysis = async (currentBlob, currentMime) => {
+        const runAnalysis = async (currentBlob, currentMime, currentName) => {
           const useFileApi = currentBlob.size > 15 * 1024 * 1024;
           const currentMb = (currentBlob.size / (1024 * 1024)).toFixed(1);
           let audioPart;
@@ -1244,7 +1523,7 @@
               `대용량 오디오 업로드 중 (${currentMb}MB)`,
               'Gemini File API를 통해 대용량 녹음 파일을 업로드하고 있습니다...'
             );
-            const uploadedFile = await uploadToGeminiFileApi(currentBlob, currentMime, savedKey);
+            const uploadedFile = await uploadToGeminiFileApi(currentBlob, currentMime, savedKey, currentName);
             uploadedFileName = uploadedFile.name;
             await waitForGeminiFileActive(uploadedFile.name, savedKey);
             audioPart = { fileData: { mimeType: currentMime, fileUri: uploadedFile.uri } };
@@ -1263,14 +1542,13 @@
 
         let parsed;
         try {
-          parsed = await runAnalysis(targetBlob, mimeType);
+          parsed = await runAnalysis(targetBlob, mimeType, effectiveName);
         } catch (firstErr) {
           const msg = String(firstErr?.message || '');
           const isProcessingError = msg.includes('failed to be processed') || msg.includes('처리에 실패') || msg.includes('Unsupported');
           if (!isProcessingError || mimeType === 'audio/wav') {
             throw firstErr;
           }
-          // 기존 업로드 파일 정리 후 표준 16kHz 모노 WAV로 자동 변환 재시도
           if (uploadedFileName) {
             await deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
             uploadedFileName = null;
@@ -1279,13 +1557,14 @@
             `오디오 자동 변환 중 (${sizeMb}MB)`,
             '원본 코덱 처리를 실패하여 표준 16kHz 모노 WAV로 자동 변환하고 있습니다...'
           );
-          targetBlob = await convertBlobToWav16kMono(blob);
+          targetBlob = await convertBlobToWav16kMono(blob, effectiveName);
           mimeType = 'audio/wav';
-          parsed = await runAnalysis(targetBlob, mimeType);
+          parsed = await runAnalysis(targetBlob, mimeType, targetBlob.name || effectiveName);
         }
 
         state.data = parsed;
-        populateFilterSelect();
+        setDirtyState(true);
+        populateFilterSelect(false);
         updateStats();
         renderActiveTab();
         showToast('오디오 전사 및 실명 분석이 완료되었습니다!', 'success');
@@ -1307,12 +1586,13 @@
         if (uploadedFileName) {
           deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
         }
-        isAnalyzing = false;
+        activeAnalysisJobs = Math.max(0, activeAnalysisJobs - 1);
+        syncAnalysisFlag();
         hideLoading();
       }
     }
 
-    async function convertBlobToWav16kMono(blob) {
+    async function convertBlobToWav16kMono(blob, fallbackName = 'audio') {
       const arrayBuffer = await blob.arrayBuffer();
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const decodeCtx = new AudioCtx();
@@ -1333,7 +1613,6 @@
       const renderedBuffer = await offlineCtx.startRendering();
       const samples = renderedBuffer.getChannelData(0);
 
-      // 16-bit PCM WAV 헤더 + 데이터 생성
       const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
       const view = new DataView(wavBuffer);
       const writeStr = (offset, str) => {
@@ -1344,8 +1623,8 @@
       writeStr(8, 'WAVE');
       writeStr(12, 'fmt ');
       view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true); // PCM
-      view.setUint16(22, 1, true); // Mono
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
       view.setUint32(24, targetRate, true);
       view.setUint32(28, targetRate * 2, true);
       view.setUint16(32, 2, true);
@@ -1360,17 +1639,16 @@
         offset += 2;
       }
 
-      const baseName = (blob.name || 'audio').replace(/\.[^/.]+$/, '');
+      const baseName = (blob.name || fallbackName || 'audio').replace(/\.[^/.]+$/, '');
       const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
       wavBlob.name = `${baseName}_16k.wav`;
       return wavBlob;
     }
 
-    async function uploadToGeminiFileApi(blob, mimeType, apiKey) {
-      const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`;
-      const displayName = blob.name || `suncheon_audio_${Date.now()}.m4a`;
+    async function uploadToGeminiFileApi(blob, mimeType, apiKey, fallbackName = '') {
+      const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`;
+      const displayName = blob.name || fallbackName || `suncheon_audio_${Date.now()}.m4a`;
 
-      // 1단계: Resumable 업로드 세션 시작
       const startRes = await fetch(startUrl, {
         method: 'POST',
         headers: {
@@ -1397,7 +1675,6 @@
         throw new Error('업로드 세션 URL을 받지 못했습니다.');
       }
 
-      // 2단계: 실제 바이너리 업로드
       const uploadRes = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
@@ -1409,7 +1686,12 @@
       });
 
       if (!uploadRes.ok) {
-        throw new Error(`파일 데이터 전송 실패 (${uploadRes.status})`);
+        let errDetail = '';
+        try {
+          const errJson = await uploadRes.json();
+          errDetail = errJson?.error?.message || '';
+        } catch (_) {}
+        throw new Error(`파일 데이터 전송 실패 (${uploadRes.status})${errDetail ? ': ' + errDetail : ''}`);
       }
 
       const uploadJson = await uploadRes.json();
@@ -1422,7 +1704,7 @@
     async function waitForGeminiFileActive(fileName, apiKey) {
       const maxChecks = 60;
       for (let i = 0; i < maxChecks; i++) {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`);
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${encodeURIComponent(apiKey)}`);
         if (!res.ok) throw new Error(`파일 처리 상태 확인 실패 (${res.status})`);
         const fileInfo = await res.json();
         if (fileInfo.state === 'ACTIVE') return fileInfo;
@@ -1437,7 +1719,7 @@
     }
 
     async function deleteGeminiFile(fileName, apiKey) {
-      await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`, {
+      await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${encodeURIComponent(apiKey)}`, {
         method: 'DELETE'
       });
     }
@@ -1445,14 +1727,14 @@
     // =========================================================================
     // 6. Gemini AI 분석 및 MIME 타입 보정
     // =========================================================================
-    function getAudioMimeType(blob) {
+    function getAudioMimeType(blob, fallbackName = '') {
       const rawType = (blob?.type || '').toLowerCase().split(';')[0].trim();
       if (rawType && rawType !== 'application/octet-stream') {
         if (rawType === 'audio/x-m4a' || rawType === 'audio/m4a') return 'audio/mp4';
         if (rawType === 'audio/mpeg') return 'audio/mp3';
         return rawType;
       }
-      const name = (blob?.name || '').toLowerCase();
+      const name = (blob?.name || fallbackName || '').toLowerCase();
       if (name.endsWith('.mp3')) return 'audio/mp3';
       if (name.endsWith('.wav')) return 'audio/wav';
       if (name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
@@ -1527,11 +1809,7 @@ ${state.departments.join(', ')}
             usedFallback = true;
             model = 'gemini-2.5-flash';
             showToast('기본 모델 응답이 없어 gemini-2.5-flash로 자동 전환합니다.', 'info');
-            res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`,
-              { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }
-            );
-            if (res.ok) break;
+            continue;
           }
           const retryable = res.status === 429 || res.status >= 500;
           if (!retryable || attempt === maxRetries) break;
@@ -1585,28 +1863,18 @@ ${state.departments.join(', ')}
       }
     }
 
-    function buildRosterOptionsHtml(selectedValue) {
-      const candidates = Array.from(new Set([
-        ...(state.councilors || []),
-        ...(state.departments || [])
-      ]));
-      const opts = candidates.map(name => {
-        const sel = name === selectedValue ? 'selected' : '';
-        return `<option value="${escapeHtml(name)}" ${sel}>${escapeHtml(name)}</option>`;
-      }).join('');
-      const customOpt = selectedValue && !candidates.includes(selectedValue)
-        ? `<option value="${escapeHtml(selectedValue)}" selected>${escapeHtml(selectedValue)}</option>`
-        : '';
-      return customOpt + opts;
-    }
-
+    // =========================================================================
+    // 7. 인라인 수정 & Q&A 매칭 (고아 답변 보존 포함)
+    // =========================================================================
     function updateTranscriptSpeaker(index, newSpeaker) {
       const list = state.data?.transcript;
       if (!Array.isArray(list) || !list[index]) return;
       const trimmed = String(newSpeaker || '').trim();
       if (!trimmed) return;
+      const prevSpeaker = list[index].speaker;
       list[index].speaker = trimmed;
-      populateFilterSelect();
+      setDirtyState(true);
+      populateFilterSelect(true, prevSpeaker, trimmed);
       renderActiveTab();
       showToast(`발언자명이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
     }
@@ -1617,6 +1885,7 @@ ${state.departments.join(', ')}
       const trimmed = String(newRole || '').trim();
       if (!trimmed) return;
       list[index].role = trimmed;
+      setDirtyState(true);
       renderActiveTab();
       showToast(`역할이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
     }
@@ -1626,29 +1895,37 @@ ${state.departments.join(', ')}
       const answers = state.data?.answers || [];
       const trimmed = String(newValue || '').trim();
       if (!trimmed) return;
-      const pairs = buildMatchedQAPairs(inquiries, answers);
+      const { pairs } = buildMatchedQAPairsWithOrphans(inquiries, answers);
       const pair = pairs[index];
       if (!pair) return;
 
+      let prevVal = '';
       if (field === 'councilor') {
+        prevVal = pair.inq?.councilor || pair.ans?.councilor || '';
         if (pair.inq) pair.inq.councilor = trimmed;
         if (pair.ans) pair.ans.councilor = trimmed;
       } else if (field === 'department') {
+        prevVal = pair.ans?.department || pair.inq?.targetDepartment || '';
         if (pair.inq) pair.inq.targetDepartment = trimmed;
-        if (pair.ans) {
-          pair.ans.department = trimmed;
-        } else if (Array.isArray(state.data.answers)) {
-          state.data.answers.push({
-            councilor: pair.inq?.councilor || '',
-            department: trimmed,
-            summary: '',
-            actionPlan: ''
-          });
-        }
+        if (pair.ans) pair.ans.department = trimmed;
       }
-      populateFilterSelect();
+      setDirtyState(true);
+      populateFilterSelect(true, prevVal, trimmed);
       renderActiveTab();
       showToast(`Q&A ${field === 'councilor' ? '의원명' : '부서명'}이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function updateOrphanAnswerField(origAnswerIndex, field, newValue) {
+      const answers = state.data?.answers;
+      if (!Array.isArray(answers) || !answers[origAnswerIndex]) return;
+      const trimmed = String(newValue || '').trim();
+      if (!trimmed) return;
+      const prevVal = answers[origAnswerIndex][field] || '';
+      answers[origAnswerIndex][field] = trimmed;
+      setDirtyState(true);
+      populateFilterSelect(true, prevVal, trimmed);
+      renderActiveTab();
+      showToast(`미매칭 답변 ${field === 'councilor' ? '의원명' : '부서명'}이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
     }
 
     function updateRequestField(index, field, newValue) {
@@ -1656,10 +1933,71 @@ ${state.departments.join(', ')}
       if (!Array.isArray(list) || !list[index]) return;
       const trimmed = String(newValue || '').trim();
       if (!trimmed) return;
+      const prevVal = list[index][field] || '';
       list[index][field] = trimmed;
-      populateFilterSelect();
+      setDirtyState(true);
+      populateFilterSelect(true, prevVal, trimmed);
       renderActiveTab();
       showToast(`요구자료 ${field === 'councilor' ? '의원명' : '부서명'}이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function buildMatchedQAPairsWithOrphans(inquiries, answers) {
+      const usedAnswerIndices = new Set();
+      const safeAnswers = Array.isArray(answers) ? answers : [];
+      const normalize = (v) => String(v || '').replace(/\s+/g, '').replace(/의원$/g, '');
+
+      const pairs = (inquiries || []).map((inq, inqIdx) => {
+        let matchedIndex = -1;
+        const targetDept = normalize(inq.targetDepartment);
+        const inqCouncilor = normalize(inq.councilor);
+
+        if (inqCouncilor && targetDept) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.councilor) === inqCouncilor &&
+            normalize(ans?.department) === targetDept
+          );
+        }
+        if (matchedIndex === -1 && inqCouncilor) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.councilor) === inqCouncilor
+          );
+        }
+        if (
+          matchedIndex === -1 &&
+          inqIdx < safeAnswers.length &&
+          !usedAnswerIndices.has(inqIdx) &&
+          (!targetDept || normalize(safeAnswers[inqIdx]?.department) === targetDept)
+        ) {
+          matchedIndex = inqIdx;
+        }
+        if (matchedIndex === -1 && targetDept) {
+          matchedIndex = safeAnswers.findIndex((ans, idx) =>
+            !usedAnswerIndices.has(idx) &&
+            normalize(ans?.department) === targetDept
+          );
+        }
+        if (matchedIndex === -1) {
+          matchedIndex = safeAnswers.findIndex((_, idx) => !usedAnswerIndices.has(idx));
+        }
+
+        let ans = null;
+        if (matchedIndex !== -1) {
+          usedAnswerIndices.add(matchedIndex);
+          ans = safeAnswers[matchedIndex];
+        }
+        return { inq, ans };
+      });
+
+      const orphanAnswers = [];
+      safeAnswers.forEach((ans, origAnswerIdx) => {
+        if (!usedAnswerIndices.has(origAnswerIdx)) {
+          orphanAnswers.push({ ans, origAnswerIdx });
+        }
+      });
+
+      return { pairs, orphanAnswers };
     }
 
     function renderTranscript(container, filter, keyword) {
@@ -1671,6 +2009,9 @@ ${state.departments.join(', ')}
           if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
           return true;
         });
+
+      updateFilteredCountBadge(list.length, allList.length);
+
       if (list.length === 0) {
         container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 회의록 발언이 없습니다.</p>';
         return;
@@ -1679,7 +2020,7 @@ ${state.departments.join(', ')}
         <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <input type="text" aria-label="발언자 직접 수정" value="${escapeHtml(t.speaker || '')}" data-orig="${escapeHtml(t.speaker || '')}" placeholder="발언자명 입력"
+              <input type="text" aria-label="발언자 직접 수정" list="rosterDatalist" value="${escapeHtml(t.speaker || '')}" data-orig="${escapeHtml(t.speaker || '')}" placeholder="발언자명 입력"
                 onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateTranscriptSpeaker(${origIdx}, this.value);}"
                 onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateTranscriptSpeaker(${origIdx}, v);}"
                 class="text-xs font-extrabold text-navy-900 px-2.5 py-1 rounded-lg border border-slate-300 bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500" />
@@ -1695,65 +2036,12 @@ ${state.departments.join(', ')}
       `).join('')}</div>`;
     }
 
-    function buildMatchedQAPairs(inquiries, answers) {
-      const usedAnswerIndices = new Set();
-      const safeAnswers = Array.isArray(answers) ? answers : [];
-      const normalize = (v) => String(v || '').replace(/\s+/g, '').replace(/의원$/g, '');
-
-      return (inquiries || []).map((inq, inqIdx) => {
-        let matchedIndex = -1;
-        const targetDept = normalize(inq.targetDepartment);
-        const inqCouncilor = normalize(inq.councilor);
-
-        // 1차: 의원 실명 + 대상 부서가 모두 일치하는 미사용 답변
-        if (inqCouncilor && targetDept) {
-          matchedIndex = safeAnswers.findIndex((ans, idx) =>
-            !usedAnswerIndices.has(idx) &&
-            normalize(ans?.councilor) === inqCouncilor &&
-            normalize(ans?.department) === targetDept
-          );
-        }
-        // 2차: 의원 실명이 일치하는 미사용 답변
-        if (matchedIndex === -1 && inqCouncilor) {
-          matchedIndex = safeAnswers.findIndex((ans, idx) =>
-            !usedAnswerIndices.has(idx) &&
-            normalize(ans?.councilor) === inqCouncilor
-          );
-        }
-        // 3차: 같은 인덱스(순서)이고 대상 부서가 일치하는 미사용 답변 (구버전 데이터 호환)
-        if (
-          matchedIndex === -1 &&
-          inqIdx < safeAnswers.length &&
-          !usedAnswerIndices.has(inqIdx) &&
-          (!targetDept || normalize(safeAnswers[inqIdx]?.department) === targetDept)
-        ) {
-          matchedIndex = inqIdx;
-        }
-        // 4차: 대상 부서명 일치 + 미사용 답변
-        if (matchedIndex === -1 && targetDept) {
-          matchedIndex = safeAnswers.findIndex((ans, idx) =>
-            !usedAnswerIndices.has(idx) &&
-            normalize(ans?.department) === targetDept
-          );
-        }
-        // 5차: 남아 있는 미사용 답변을 순서대로 매칭
-        if (matchedIndex === -1) {
-          matchedIndex = safeAnswers.findIndex((_, idx) => !usedAnswerIndices.has(idx));
-        }
-
-        let ans = null;
-        if (matchedIndex !== -1) {
-          usedAnswerIndices.add(matchedIndex);
-          ans = safeAnswers[matchedIndex];
-        }
-        return { inq, ans };
-      });
-    }
-
     function renderQA(container, filter, keyword) {
       const inquiries = state.data.inquiries || [];
       const answers = state.data.answers || [];
-      const pairs = buildMatchedQAPairs(inquiries, answers)
+      const { pairs: allPairs, orphanAnswers: allOrphans } = buildMatchedQAPairsWithOrphans(inquiries, answers);
+
+      const pairs = allPairs
         .map((pair, origIdx) => ({ ...pair, origIdx }))
         .filter(({ inq, ans }) => {
           if (filter !== 'all' && inq.councilor !== filter && ans?.department !== filter) return false;
@@ -1761,12 +2049,19 @@ ${state.departments.join(', ')}
           return true;
         });
 
-      if (pairs.length === 0) {
+      const orphanAnswers = allOrphans.filter(({ ans }) => {
+        if (filter !== 'all' && ans?.councilor !== filter && ans?.department !== filter) return false;
+        if (keyword && !JSON.stringify(ans).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+
+      updateFilteredCountBadge(pairs.length + orphanAnswers.length, allPairs.length + allOrphans.length);
+
+      if (pairs.length === 0 && orphanAnswers.length === 0) {
         container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">조건에 맞는 질의·답변 내역이 없습니다.</p>';
         return;
       }
 
-      // 의원별 그룹화 (등장 순서 유지)
       const grouped = new Map();
       pairs.forEach(pair => {
         const key = (pair.inq.councilor || '의원').trim();
@@ -1774,61 +2069,103 @@ ${state.departments.join(', ')}
         grouped.get(key).push(pair);
       });
 
-      container.innerHTML = `<div class="space-y-4">${Array.from(grouped.entries()).map(([councilor, items]) => `
-        <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-          <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between">
-            <span class="text-xs font-extrabold">${escapeHtml(councilor)}</span>
-            <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
-          </div>
-          <div class="p-3.5 space-y-3">
-            ${items.map(({ inq, ans, origIdx }) => {
-              const currentDept = ans?.department || inq.targetDepartment || '담당 부서';
-              return `
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <input type="text" aria-label="질의 의원 직접 수정" value="${escapeHtml(inq.councilor || '')}" data-orig="${escapeHtml(inq.councilor || '')}" placeholder="의원명 입력"
-                        onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateQAField(${origIdx}, 'councilor', this.value);}"
-                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQAField(${origIdx}, 'councilor', v);}"
-                        class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                      <input type="text" aria-label="대상 부서 직접 수정" value="${escapeHtml(inq.targetDepartment || '')}" data-orig="${escapeHtml(inq.targetDepartment || '')}" placeholder="부서명 입력"
+      let html = '';
+
+      if (pairs.length > 0) {
+        html += `<div class="space-y-4">${Array.from(grouped.entries()).map(([councilor, items]) => `
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+            <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between">
+              <span class="text-xs font-extrabold">${escapeHtml(councilor)}</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
+            </div>
+            <div class="p-3.5 space-y-3">
+              ${items.map(({ inq, ans, origIdx }) => {
+                const currentDept = ans?.department || inq.targetDepartment || '담당 부서';
+                return `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <input type="text" aria-label="질의 의원 직접 수정" list="rosterDatalist" value="${escapeHtml(inq.councilor || '')}" data-orig="${escapeHtml(inq.councilor || '')}" placeholder="의원명 입력"
+                          onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateQAField(${origIdx}, 'councilor', this.value);}"
+                          onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQAField(${origIdx}, 'councilor', v);}"
+                          class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                        <input type="text" aria-label="대상 부서 직접 수정" list="rosterDatalist" value="${escapeHtml(inq.targetDepartment || '')}" data-orig="${escapeHtml(inq.targetDepartment || '')}" placeholder="부서명 입력"
+                          onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateQAField(${origIdx}, 'department', this.value);}"
+                          onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQAField(${origIdx}, 'department', v);}"
+                          class="text-[11px] font-semibold text-blue-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      </div>
+                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq.category || '질의')}</span>
+                    </div>
+                    <p class="text-xs font-bold text-slate-800">${escapeHtml(inq.summary || '')}</p>
+                    <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq.detail || '')}</p>
+                  </div>
+                  <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
+                      <input type="text" value="${escapeHtml(currentDept)}" data-orig="${escapeHtml(currentDept)}" placeholder="부서명 직접 수정" list="rosterDatalist"
                         onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateQAField(${origIdx}, 'department', this.value);}"
                         onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQAField(${origIdx}, 'department', v);}"
-                        class="text-[11px] font-semibold text-blue-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                        class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
                     </div>
-                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq.category || '질의')}</span>
+                    <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
+                    <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
                   </div>
-                  <p class="text-xs font-bold text-slate-800">${escapeHtml(inq.summary || '')}</p>
-                  <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq.detail || '')}</p>
                 </div>
-                <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
-                    <input type="text" value="${escapeHtml(currentDept)}" data-orig="${escapeHtml(currentDept)}" placeholder="부서명 직접 수정"
-                      onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateQAField(${origIdx}, 'department', this.value);}"
-                      onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQAField(${origIdx}, 'department', v);}"
-                      class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
-                  </div>
-                  <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
-                  <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
-                </div>
-              </div>
-            `;
-            }).join('')}
+              `;
+              }).join('')}
+            </div>
           </div>
-        </div>
-      `).join('')}</div>`;
+        `).join('')}</div>`;
+      }
+
+      if (orphanAnswers.length > 0) {
+        html += `
+          <div class="mt-5 bg-amber-50/70 border border-amber-200 rounded-2xl overflow-hidden shadow-sm">
+            <div class="px-4 py-2.5 bg-amber-600 text-white flex items-center justify-between">
+              <span class="text-xs font-extrabold">미매칭 부서 답변 (추가 확인 필요)</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${orphanAnswers.length}건</span>
+            </div>
+            <div class="p-3.5 space-y-2.5">
+              ${orphanAnswers.map(({ ans, origAnswerIdx }) => `
+                <div class="bg-white rounded-xl p-3.5 border border-amber-200 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <input type="text" aria-label="미매칭 답변 관련 의원 수정" list="rosterDatalist" value="${escapeHtml(ans.councilor || '')}" data-orig="${escapeHtml(ans.councilor || '')}" placeholder="관련 의원명"
+                        onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateOrphanAnswerField(${origAnswerIdx}, 'councilor', this.value);}"
+                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateOrphanAnswerField(${origAnswerIdx}, 'councilor', v);}"
+                        class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                      <input type="text" aria-label="미매칭 답변 부서명 수정" list="rosterDatalist" value="${escapeHtml(ans.department || '')}" data-orig="${escapeHtml(ans.department || '')}" placeholder="부서명 입력"
+                        onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateOrphanAnswerField(${origAnswerIdx}, 'department', this.value);}"
+                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateOrphanAnswerField(${origAnswerIdx}, 'department', v);}"
+                        class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                    </div>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">미매칭 답변</span>
+                  </div>
+                  <p class="text-xs font-bold text-slate-800">${escapeHtml(ans.summary || ans.actionPlan || '-')}</p>
+                  <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans.actionPlan || '-')}</p>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = html;
     }
 
     function renderRequests(container, filter, keyword) {
-      const list = (state.data.materialRequests || [])
+      const allList = state.data.materialRequests || [];
+      const list = allList
         .map((r, origIdx) => ({ r, origIdx }))
         .filter(({ r }) => {
           if (filter !== 'all' && r.councilor !== filter && r.department !== filter) return false;
           if (keyword && !JSON.stringify(r).toLowerCase().includes(keyword)) return false;
           return true;
         });
+
+      updateFilteredCountBadge(list.length, allList.length);
+
       if (list.length === 0) {
         container.innerHTML = '<p class="text-center text-xs text-slate-400 py-12">추출된 의원 요구자료가 없습니다.</p>';
         return;
@@ -1848,13 +2185,13 @@ ${state.departments.join(', ')}
             ${list.map(({ r, origIdx }) => `
               <tr>
                 <td class="p-3 whitespace-nowrap">
-                  <input type="text" aria-label="요구 의원 직접 수정" value="${escapeHtml(r.councilor || '')}" data-orig="${escapeHtml(r.councilor || '')}" placeholder="의원명 입력"
+                  <input type="text" aria-label="요구 의원 직접 수정" list="rosterDatalist" value="${escapeHtml(r.councilor || '')}" data-orig="${escapeHtml(r.councilor || '')}" placeholder="의원명 입력"
                     onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateRequestField(${origIdx}, 'councilor', this.value);}"
                     onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateRequestField(${origIdx}, 'councilor', v);}"
                     class="text-xs font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </td>
                 <td class="p-3 whitespace-nowrap">
-                  <input type="text" aria-label="제출 부서 직접 수정" value="${escapeHtml(r.department || '')}" data-orig="${escapeHtml(r.department || '')}" placeholder="부서명 입력"
+                  <input type="text" aria-label="제출 부서 직접 수정" list="rosterDatalist" value="${escapeHtml(r.department || '')}" data-orig="${escapeHtml(r.department || '')}" placeholder="부서명 입력"
                     onkeydown="if(event.key==='Enter'){this.dataset.orig=this.value.trim();updateRequestField(${origIdx}, 'department', this.value);}"
                     onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateRequestField(${origIdx}, 'department', v);}"
                     class="text-xs font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
@@ -1870,7 +2207,7 @@ ${state.departments.join(', ')}
     }
 
     // =========================================================================
-    // 8. 아카이브 보관함 (저장, 불러오기, 이름 변경, 삭제) + IndexedDB 오디오 저장
+    // 8. 아카이브 보관함 + IndexedDB 오디오 저장
     // =========================================================================
     const AUDIO_DB_NAME = 'suncheon_council_audio_db';
     const AUDIO_STORE_NAME = 'archive_audios';
@@ -1958,15 +2295,35 @@ ${state.departments.join(', ')}
       try {
         localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(state.archives));
         updateArchiveBadge();
+        return true;
       } catch (e) {
         console.error('아카이브 저장 실패:', e);
         showToast('브라우저 저장 공간이 부족합니다. 오래된 아카이브를 삭제한 뒤 다시 시도해 주세요.', 'error');
+        return false;
       }
     }
 
     function updateArchiveBadge() {
       const badge = document.getElementById('archiveCountBadge');
       if (badge) badge.textContent = String(state.archives.length);
+    }
+
+    function updateArchiveStorageUsage() {
+      const el = document.getElementById('archiveStorageUsage');
+      if (!el) return;
+      try {
+        const raw = localStorage.getItem(ARCHIVE_STORAGE_KEY) || '';
+        const kb = raw.length * 2 / 1024;
+        if (kb >= 3500) {
+          el.textContent = `⚠ 저장량 주의: 약 ${kb.toFixed(0)} KB (백업·정리 권장)`;
+          el.className = 'text-[11px] text-rose-600 font-bold ml-1';
+        } else {
+          el.textContent = `텍스트 저장량: 약 ${kb.toFixed(1)} KB`;
+          el.className = 'text-[11px] text-slate-500 ml-1';
+        }
+      } catch (_) {
+        el.textContent = '';
+      }
     }
 
     function updateStats() {
@@ -1995,7 +2352,7 @@ ${state.departments.join(', ')}
       renderActiveTab();
     }
 
-    function populateFilterSelect() {
+    function populateFilterSelect(preserveSelection = true, renamedFrom = '', renamedTo = '') {
       const select = document.getElementById('speakerFilterSelect');
       if (!select) return;
       const prev = select.value;
@@ -2003,21 +2360,39 @@ ${state.departments.join(', ')}
       if (state.data) {
         (state.data.transcript || []).forEach(t => { if (t.speaker) names.add(t.speaker); });
         (state.data.inquiries || []).forEach(i => { if (i.councilor) names.add(i.councilor); });
-        (state.data.answers || []).forEach(a => { if (a.department) names.add(a.department); });
+        (state.data.answers || []).forEach(a => {
+          if (a.department) names.add(a.department);
+          if (a.councilor) names.add(a.councilor);
+        });
         (state.data.materialRequests || []).forEach(r => {
           if (r.councilor) names.add(r.councilor);
           if (r.department) names.add(r.department);
         });
       }
+      const sortedNames = Array.from(names).sort();
       select.innerHTML = '<option value="all">전체 의원/부서</option>' +
-        Array.from(names).sort().map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
-      if (Array.from(names).includes(prev)) select.value = prev;
+        sortedNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+
+      if (!preserveSelection) {
+        select.value = 'all';
+        return;
+      }
+      if (prev !== 'all' && renamedFrom && renamedTo && prev === renamedFrom && names.has(renamedTo)) {
+        select.value = renamedTo;
+      } else if (names.has(prev)) {
+        select.value = prev;
+      } else {
+        select.value = 'all';
+      }
     }
 
     function renderActiveTab() {
       const container = document.getElementById('resultsContainer');
       if (!container) return;
-      if (!state.data) return;
+      if (!state.data) {
+        updateFilteredCountBadge(0, 0);
+        return;
+      }
       const filter = document.getElementById('speakerFilterSelect')?.value || 'all';
       const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
       if (state.activeTab === 'transcript') renderTranscript(container, filter, keyword);
@@ -2043,16 +2418,22 @@ ${state.departments.join(', ')}
           audioFilename = lastRecordedFilename || `순천시의회_녹음_${now.toISOString().slice(0, 10)}.${getExtensionFromMime(lastRecordedBlob.type)}`;
           hasAudio = await saveArchiveAudio(id, lastRecordedBlob, audioFilename);
         }
-        state.archives.unshift({
+        const entry = {
           id,
           title: customTitle || defaultTitle,
           savedAt: now.toISOString(),
           data: JSON.parse(JSON.stringify(state.data)),
           hasAudio,
           audioFilename
-        });
-        saveArchivesToStorage();
+        };
+        state.archives.unshift(entry);
+        if (!saveArchivesToStorage()) {
+          state.archives.shift();
+          if (hasAudio) await deleteArchiveAudio(id);
+          return;
+        }
         if (inputEl) inputEl.value = '';
+        setDirtyState(false);
         showToast('현재 회의록이 아카이브에 저장되었습니다.', 'success');
       } catch (e) {
         console.error(e);
@@ -2064,6 +2445,7 @@ ${state.departments.join(', ')}
 
     function openArchiveModal() {
       renderArchiveList();
+      updateArchiveStorageUsage();
       document.getElementById('archiveModal').classList.remove('hidden');
     }
 
@@ -2157,20 +2539,14 @@ ${state.departments.join(', ')}
         showToast('저장된 오디오 파일을 찾을 수 없습니다.', 'error');
         return;
       }
-      const url = URL.createObjectURL(record.blob);
-      const a = document.createElement('a');
-      a.href = url;
       const ext = getExtensionFromMime(record.blob.type);
       const rawName = record.filename || `순천시의회_녹음.${ext}`;
       const base = rawName.replace(/\.[^/.]+$/, '');
       const matchExt = rawName.match(/\.([a-zA-Z0-9]+)$/);
       const finalExt = matchExt ? matchExt[1].toLowerCase() : ext;
-      a.download = `${base}.${finalExt}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast(`오디오 파일(${a.download})이 저장되었습니다.`, 'success');
+      const dlName = `${base}.${finalExt}`;
+      triggerBlobDownload(record.blob, dlName);
+      showToast(`오디오 파일(${dlName})이 저장되었습니다.`, 'success');
     }
 
     function renameArchiveItem(id) {
@@ -2212,13 +2588,14 @@ ${state.departments.join(', ')}
       const target = state.archives.find(a => a.id === id);
       if (!target) return;
       state.data = JSON.parse(JSON.stringify(target.data));
+      setDirtyState(false);
       if (target.hasAudio) {
         const record = await getArchiveAudio(id);
         if (record && record.blob) {
           setLastRecordedAudio(record.blob, record.filename || target.audioFilename || '순천시의회_녹음.m4a');
         }
       }
-      populateFilterSelect();
+      populateFilterSelect(false);
       updateStats();
       renderActiveTab();
       closeArchiveModal();
@@ -2226,16 +2603,78 @@ ${state.departments.join(', ')}
     }
 
     async function deleteArchiveItem(id) {
+      if (archiveAudioUrls[id]) {
+        try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
+        delete archiveAudioUrls[id];
+      }
       state.archives = state.archives.filter(a => a.id !== id);
       saveArchivesToStorage();
       await deleteArchiveAudio(id);
       renderArchiveList();
+      updateArchiveStorageUsage();
       showToast('아카이브 항목이 삭제되었습니다.', 'info');
     }
 
     // =========================================================================
-    // 9. 엑셀 (.xlsx), 한글 호환 (.hwpx), PDF (.pdf) 통합/개별 내보내기
+    // 9. 엑셀 (.xlsx), 한글 호환 (.hwpx), PDF (.pdf) 내보내기 (필터 반영 지원)
     // =========================================================================
+    function getExportDataset() {
+      const filteredOnly = document.getElementById('exportFilteredOnlyToggle')?.checked;
+      const filter = document.getElementById('speakerFilterSelect')?.value || 'all';
+      const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+
+      const allTranscript = state.data.transcript || [];
+      const allInquiries = state.data.inquiries || [];
+      const allAnswers = state.data.answers || [];
+      const allRequests = state.data.materialRequests || [];
+
+      const { pairs: allPairs, orphanAnswers: allOrphans } = buildMatchedQAPairsWithOrphans(allInquiries, allAnswers);
+
+      if (!filteredOnly || (filter === 'all' && !keyword)) {
+        return {
+          transcript: allTranscript,
+          pairs: allPairs,
+          orphanAnswers: allOrphans,
+          requests: allRequests,
+          isFiltered: false,
+          filterLabel: ''
+        };
+      }
+
+      const transcript = allTranscript.filter(t => {
+        if (filter !== 'all' && t.speaker !== filter) return false;
+        if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+      const pairs = allPairs.filter(({ inq, ans }) => {
+        if (filter !== 'all' && inq.councilor !== filter && ans?.department !== filter) return false;
+        if (keyword && !JSON.stringify({ inq, ans }).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+      const orphanAnswers = allOrphans.filter(({ ans }) => {
+        if (filter !== 'all' && ans?.councilor !== filter && ans?.department !== filter) return false;
+        if (keyword && !JSON.stringify(ans).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+      const requests = allRequests.filter(r => {
+        if (filter !== 'all' && r.councilor !== filter && r.department !== filter) return false;
+        if (keyword && !JSON.stringify(r).toLowerCase().includes(keyword)) return false;
+        return true;
+      });
+
+      const parts = [];
+      if (filter !== 'all') parts.push(filter);
+      if (keyword) parts.push(`검색:${keyword}`);
+      return {
+        transcript,
+        pairs,
+        orphanAnswers,
+        requests,
+        isFiltered: true,
+        filterLabel: parts.join(' / ')
+      };
+    }
+
     function exportArchivesJson() {
       if (!state.archives || state.archives.length === 0) {
         showToast('내보낼 아카이브 항목이 없습니다.', 'error');
@@ -2247,14 +2686,7 @@ ${state.departments.join(', ')}
         archives: state.archives
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `순천시의회_아카이브_전체백업_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `순천시의회_아카이브_전체백업_${new Date().toISOString().slice(0, 10)}.json`);
       showToast(`전체 아카이브(${state.archives.length}건) JSON 백업이 완료되었습니다.`, 'success');
     }
 
@@ -2271,14 +2703,7 @@ ${state.departments.join(', ')}
       };
       const safeTitle = String(target.title || '회의록').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `순천시의회_${safeTitle}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `순천시의회_${safeTitle}.json`);
       showToast(`"${target.title}" JSON 파일이 저장되었습니다.`, 'success');
     }
 
@@ -2293,14 +2718,31 @@ ${state.departments.join(', ')}
           throw new Error('올바른 아카이브 JSON 형식이 아닙니다.');
         }
         const existingIds = new Set((state.archives || []).map(a => a.id));
+        const previousArchives = [...(state.archives || [])];
         let added = 0;
         for (const item of incoming) {
           if (!item || !item.data) continue;
           const newId = existingIds.has(item.id)
             ? `${item.id}_imp_${Date.now()}_${added}`
             : (item.id || `arc_${Date.now()}_${added}`);
+          const safeTitle = (item.title && String(item.title).trim())
+            ? String(item.title).trim()
+            : `가져온 회의록 (${new Date().toLocaleDateString('ko-KR')})`;
+          const safeSavedAt = item.savedAt && !Number.isNaN(Date.parse(item.savedAt))
+            ? item.savedAt
+            : new Date().toISOString();
+          const normalizedData = {
+            summary: item.data.summary || '',
+            transcript: Array.isArray(item.data.transcript) ? item.data.transcript : [],
+            inquiries: Array.isArray(item.data.inquiries) ? item.data.inquiries : [],
+            answers: Array.isArray(item.data.answers) ? item.data.answers : [],
+            materialRequests: Array.isArray(item.data.materialRequests) ? item.data.materialRequests : []
+          };
           state.archives.unshift({
             ...item,
+            title: safeTitle,
+            savedAt: safeSavedAt,
+            data: normalizedData,
             id: newId,
             hasAudio: false
           });
@@ -2311,8 +2753,13 @@ ${state.departments.join(', ')}
           showToast('가져올 수 있는 유효한 회의록 데이터가 없습니다.', 'error');
           return;
         }
-        saveArchivesToStorage();
+        if (!saveArchivesToStorage()) {
+          state.archives = previousArchives;
+          updateArchiveBadge();
+          return;
+        }
         renderArchiveList();
+        updateArchiveStorageUsage();
         showToast(`아카이브 ${added}건을 가져왔습니다. (오디오 파일은 별도 전달 필요)`, 'success');
       } catch (e) {
         console.error(e);
@@ -2320,23 +2767,25 @@ ${state.departments.join(', ')}
       }
     }
 
-    function getExportFilenamePrefix(section) {
+    function getExportFilenamePrefix(section, isFiltered = false) {
       const dateStr = new Date().toISOString().slice(0, 10);
+      const suffix = isFiltered ? '_필터결과' : '';
       const map = {
-        all: `순천시의회_통합회의록_${dateStr}`,
-        transcript: `순천시의회_전체회의록_${dateStr}`,
-        qa: `순천시의회_질의답변_${dateStr}`,
-        requests: `순천시의회_요구자료_${dateStr}`
+        all: `순천시의회_통합회의록_${dateStr}${suffix}`,
+        transcript: `순천시의회_전체회의록_${dateStr}${suffix}`,
+        qa: `순천시의회_질의답변_${dateStr}${suffix}`,
+        requests: `순천시의회_요구자료_${dateStr}${suffix}`
       };
       return map[section] || map.all;
     }
 
     function exportToExcel(section = 'all') {
       if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
+      const ds = getExportDataset();
       const wb = XLSX.utils.book_new();
 
       if (section === 'all' || section === 'transcript') {
-        const trRows = (state.data.transcript || []).map(t => ({
+        const trRows = ds.transcript.map(t => ({
           '시간': t.timestamp || '',
           '발언자': t.speaker || '',
           '역할': t.role || '',
@@ -2348,8 +2797,7 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'qa') {
-        const matchedPairs = buildMatchedQAPairs(state.data.inquiries || [], state.data.answers || []);
-        const qaRows = matchedPairs.map(({ inq, ans }) => ({
+        const qaRows = ds.pairs.map(({ inq, ans }) => ({
           '질의 의원': inq.councilor || '',
           '분류': inq.category || '',
           '대상 부서': ans?.department || inq.targetDepartment || '',
@@ -2358,6 +2806,17 @@ ${state.departments.join(', ')}
           '부서 답변 요약': ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)',
           '조치 계획': ans?.actionPlan || ''
         }));
+        ds.orphanAnswers.forEach(({ ans }) => {
+          qaRows.push({
+            '질의 의원': ans.councilor || '(미매칭 답변)',
+            '분류': '미매칭 답변',
+            '대상 부서': ans.department || '',
+            '질의 요약': '(추가 확인 필요)',
+            '질의 상세': '',
+            '부서 답변 요약': ans.summary || ans.actionPlan || '',
+            '조치 계획': ans.actionPlan || ''
+          });
+        });
         const qaWs = XLSX.utils.json_to_sheet(qaRows);
         qaWs['!cols'] = [
           { wch: 20 }, { wch: 14 }, { wch: 16 },
@@ -2367,7 +2826,7 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'requests') {
-        const reqRows = (state.data.materialRequests || []).map(r => ({
+        const reqRows = ds.requests.map(r => ({
           '요구 의원': r.councilor || '',
           '제출 부서': r.department || '',
           '요구 자료명': r.documentName || '',
@@ -2379,15 +2838,13 @@ ${state.departments.join(', ')}
         XLSX.utils.book_append_sheet(wb, reqWs, '요구자료목록');
       }
 
-      XLSX.writeFile(wb, `${getExportFilenamePrefix(section)}.xlsx`);
-      showToast('엑셀(.xlsx) 파일이 다운로드되었습니다.', 'success');
+      XLSX.writeFile(wb, `${getExportFilenamePrefix(section, ds.isFiltered)}.xlsx`);
+      showToast(ds.isFiltered ? '필터 기준 엑셀(.xlsx) 파일이 다운로드되었습니다.' : '엑셀(.xlsx) 파일이 다운로드되었습니다.', 'success');
     }
 
-    function buildReportHtml(section = 'all') {
-      const inquiries = state.data.inquiries || [];
-      const answers = state.data.answers || [];
-      const requests = state.data.materialRequests || [];
-      const transcript = state.data.transcript || [];
+    function buildReportHtml(section = 'all', ds = null) {
+      const dataset = ds || getExportDataset();
+      const { transcript, pairs: matchedPairs, orphanAnswers, requests, isFiltered, filterLabel } = dataset;
       const sectionTitleMap = {
         all: '통합 회의록 분석 보고서',
         transcript: '전체 회의록 (전문)',
@@ -2398,7 +2855,7 @@ ${state.departments.join(', ')}
       let body = `
         <div style="border-bottom:3px solid #132944;padding-bottom:10px;margin-bottom:18px;">
           <h1 style="font-size:20px;font-weight:bold;color:#132944;margin:0 0 4px 0;">순천시의회 ${sectionTitleMap[section] || sectionTitleMap.all}</h1>
-          <p style="font-size:11px;color:#64748b;margin:0;">출력일시: ${new Date().toLocaleString('ko-KR')}</p>
+          <p style="font-size:11px;color:#64748b;margin:0;">출력일시: ${new Date().toLocaleString('ko-KR')}${isFiltered ? ` · 필터 적용: ${escapeHtml(filterLabel)}` : ''}</p>
         </div>
       `;
 
@@ -2427,7 +2884,6 @@ ${state.departments.join(', ')}
       }
 
       if (section === 'all' || section === 'qa') {
-        const matchedPairs = buildMatchedQAPairs(inquiries, answers);
         body += `
           <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">질의 및 답변 (Q&A)</h2>
           <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
@@ -2451,6 +2907,30 @@ ${state.departments.join(', ')}
             </tbody>
           </table>
         `;
+
+        if (orphanAnswers.length > 0) {
+          body += `
+            <h3 style="font-size:12px;font-weight:bold;color:#92400e;margin:14px 0 6px 0;padding:4px 10px;background:#fef3c7;border-left:4px solid #d97706;page-break-after:avoid;break-after:avoid;">미매칭 부서 답변 (추가 확인 필요)</h3>
+            <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+              <thead style="display:table-header-group;">
+                <tr style="background:#b45309;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                  <th style="border:1px solid #cbd5e1;padding:6px;width:95px;text-align:center;">관련 의원</th>
+                  <th style="border:1px solid #cbd5e1;padding:6px;width:90px;text-align:center;">답변 부서</th>
+                  <th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:left;">답변 내용 및 조치 계획</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${orphanAnswers.map(({ ans }, i) => `
+                  <tr style="background:${i % 2 === 1 ? '#fffbeb' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
+                    <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(ans.councilor || '-')}</td>
+                    <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(ans.department || '-')}</td>
+                    <td style="border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(ans.summary || ans.actionPlan || '-')}</strong>${ans.actionPlan ? `<br/><span style="color:#047857;font-weight:bold;">조치 계획:</span> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span>` : ''}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        }
       }
 
       if (section === 'all' || section === 'requests') {
@@ -2488,20 +2968,14 @@ ${state.departments.join(', ')}
       if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
       isSaving = true;
       try {
-        const htmlContent = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>순천시의회 회의록</title></head><body style="font-family:'Malgun Gothic','맑은 고딕',sans-serif;padding:20px;">${buildReportHtml(section)}</body></html>`;
+        const ds = getExportDataset();
+        const htmlContent = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><meta name="Generator" content="순천시의회 AI 실시간 회의록 분석기"><title>순천시의회 회의록</title></head><body style="font-family:'Malgun Gothic','맑은 고딕',sans-serif;padding:20px;">${buildReportHtml(section, ds)}</body></html>`;
         const blob = new Blob(['\ufeff' + htmlContent], { type: 'application/x-hwpx;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${getExportFilenamePrefix(section)}.hwpx`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        showToast('한글(.hwpx) 파일이 다운로드되었습니다.', 'success');
+        triggerBlobDownload(blob, `${getExportFilenamePrefix(section, ds.isFiltered)}.hwpx`);
+        showToast(ds.isFiltered ? '필터 기준 한글 호환 문서(.hwpx)가 다운로드되었습니다.' : '한글 호환 문서(.hwpx · HTML 형식)가 다운로드되었습니다.', 'success');
       } catch (e) {
         console.error(e);
-        showToast('한글 파일 생성 중 오류가 발생했습니다.', 'error');
+        showToast('한글 호환 파일 생성 중 오류가 발생했습니다.', 'error');
       } finally {
         isSaving = false;
       }
@@ -2509,8 +2983,9 @@ ${state.departments.join(', ')}
 
     async function exportToPDF(section = 'all') {
       if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
-      const title = getExportFilenamePrefix(section);
-      const reportHtml = buildReportHtml(section);
+      const ds = getExportDataset();
+      const title = getExportFilenamePrefix(section, ds.isFiltered);
+      const reportHtml = buildReportHtml(section, ds);
 
       const printHtml = `<!DOCTYPE html>
 <html lang="ko">
@@ -2518,56 +2993,26 @@ ${state.departments.join(', ')}
   <meta charset="UTF-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    @page {
-      size: A4 portrait;
-      margin: 12mm;
-    }
+    @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; }
     body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #0f172a;
+      margin: 0; padding: 0; background: #ffffff; color: #0f172a;
       font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Inter', sans-serif;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      word-break: break-word;
-    }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; word-break: break-word; }
     thead { display: table-header-group; }
-    tr {
-      page-break-inside: avoid !important;
-      break-inside: avoid !important;
-    }
-    h2 {
-      page-break-after: avoid !important;
-      break-after: avoid !important;
-    }
+    tr { page-break-inside: avoid !important; break-inside: avoid !important; }
+    h2, h3 { page-break-after: avoid !important; break-after: avoid !important; }
     .print-toolbar {
-      position: sticky;
-      top: 0;
-      background: #132944;
-      color: #ffffff;
-      padding: 10px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 13px;
-      margin-bottom: 16px;
+      position: sticky; top: 0; background: #132944; color: #ffffff;
+      padding: 10px 16px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; margin-bottom: 16px;
     }
     .print-toolbar button {
-      background: #2563eb;
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 7px 14px;
-      font-size: 12px;
-      font-weight: bold;
-      cursor: pointer;
+      background: #2563eb; color: #ffffff; border: none; border-radius: 8px;
+      padding: 7px 14px; font-size: 12px; font-weight: bold; cursor: pointer;
     }
     .print-toolbar button:hover { background: #1d4ed8; }
     .report-wrap { padding: 0 8px 20px; }
@@ -2585,7 +3030,11 @@ ${state.departments.join(', ')}
   <div class="report-wrap">${reportHtml}</div>
   <script>
     window.addEventListener('load', () => {
-      setTimeout(() => { window.print(); }, 250);
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!isIOS) {
+        setTimeout(() => { window.print(); }, 250);
+      }
     });
   <\/script>
 </body>
@@ -2617,13 +3066,9 @@ ${state.departments.join(', ')}
     function cleanFillerWords(text) {
       if (!text) return '';
       return String(text)
-        // 말줄임표와 함께 쓰인 단독 필러워드 제거
         .replace(/(^|[\s"'“‘(\[])(?:어+|음+|저+|그+|아+|에+|흠+|예+|네+)(?:\.{2,}|…)+[\s,]*/g, '$1')
-        // 문두·쉼표 뒤 단독 간투사 제거 (단, '저희', '그동안', '어제' 등은 보호)
         .replace(/(^|[,.!?]\s+)(?:어+|음+|흠+)(?=\s|[,.!?]|$)/g, '$1')
-        // 연속 중복 추임새 정리
         .replace(/(^|\s)(네네|예예|아아|음음)(?=\s|[,.!?]|$)/g, '$1')
-        // 공백 및 문장부호 정리
         .replace(/\s{2,}/g, ' ')
         .replace(/\s+([,.!?])/g, '$1')
         .trim();
