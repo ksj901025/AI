@@ -648,7 +648,7 @@
         <button onclick="closeArchiveModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
       </div>
       <div class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
-        <input id="archiveSearchInput" type="text" oninput="renderArchiveList()" placeholder="아카이브 제목·부서·키워드 검색..."
+        <input id="archiveSearchInput" type="text" oninput="debouncedRenderArchiveList()" placeholder="아카이브 제목·부서·키워드 검색..."
           class="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
         <select id="archiveDeptFilterSelect" onchange="renderArchiveList()"
           class="text-xs px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
@@ -964,6 +964,7 @@
       });
       state.data = prev.data;
       setDirtyState(prev.isDirty || undoStack.length > 0);
+      scheduleDraftSave(); // 미수정 상태로 되돌린 경우에도 임시저장본 갱신
       populateFilterSelect(true);
       updateStats();
       renderActiveTab();
@@ -1194,8 +1195,8 @@
       failedChunks = [];
       updateFailedChunksBanner();
       showToast(`실패한 ${toRetry.length}개 구간 재분석을 시작합니다.`, 'info');
-      toRetry.forEach(({ blob, chunkNum }) => {
-        enqueueChunkAnalysis(blob, chunkNum);
+      toRetry.forEach(({ blob, chunkNum, offsetSec }) => {
+        enqueueChunkAnalysis(blob, chunkNum, offsetSec);
       });
     }
 
@@ -1214,6 +1215,12 @@
       }
       badge.textContent = count === total ? `총 ${total}건` : `${count} / ${total}건`;
       badge.classList.remove('hidden');
+    }
+
+    let archiveSearchTimer = null;
+    function debouncedRenderArchiveList() {
+      clearTimeout(archiveSearchTimer);
+      archiveSearchTimer = setTimeout(renderArchiveList, 150);
     }
 
     function debouncedRenderActiveTab() {
@@ -1670,6 +1677,47 @@
       return 'webm';
     }
 
+    // ---- 작업 보호 (덮어쓰기·세션 섞임·오디오 오연결 방지) ----
+    let isFinalizing = false;
+    let discardArmedUntil = 0;
+
+    function isSessionBusy() {
+      return isRecordingNow || isAutoWaiting || isFinalizing || isAnyAnalysisRunning();
+    }
+
+    function blockIfBusy() {
+      if (!isSessionBusy()) return false;
+      showToast('녹음 또는 분석이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.', 'error');
+      return true;
+    }
+
+    function hasUnsavedWork() {
+      return Boolean(state.data && state.isDirty) || failedChunks.length > 0;
+    }
+
+    function confirmDiscard() {
+      return !hasUnsavedWork() || window.confirm('저장하지 않은 회의록이나 실패한 분석 구간이 사라질 수 있습니다. 계속할까요?');
+    }
+
+    // 녹음 시작은 confirm() 대신 '두 번 클릭' 확인 (화면 공유에 필요한 클릭 권한 유지)
+    function canStartCapture() {
+      if (blockIfBusy()) return false;
+      const isRealtime = document.getElementById('realtimeChunkToggle')?.checked;
+      if (isRealtime && hasUnsavedWork() && Date.now() > discardArmedUntil) {
+        discardArmedUntil = Date.now() + 10000;
+        showToast('저장하지 않은 내용이 있습니다. 버리고 녹음하려면 10초 안에 시작 버튼을 다시 눌러 주세요.', 'error');
+        return false;
+      }
+      discardArmedUntil = 0;
+      return true;
+    }
+
+    function clearLastRecordedAudio() {
+      closeTimestampAudioBar();
+      setLastRecordedAudio(null, '');
+      lastRecordedFilename = '';
+    }
+
     function setLastRecordedAudio(blob, filename) {
       lastRecordedBlob = blob;
       const ext = getExtensionFromMime(blob?.type || filename);
@@ -1710,6 +1758,7 @@
     }
 
     async function startTabAudioCapture() {
+      if (!canStartCapture()) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
         showToast('현재 브라우저에서는 탭 오디오 공유가 지원되지 않습니다. 녹음 파일 업로드를 이용해 주세요.', 'error');
         return;
@@ -1750,6 +1799,7 @@
     }
 
     async function startMicAudioCapture() {
+      if (!canStartCapture()) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         showToast('현재 브라우저에서는 마이크 녹음이 지원되지 않습니다.', 'error');
         return;
@@ -1852,7 +1902,8 @@
       const btnStartMic = document.getElementById('btnStartMic');
       const btnStop = document.getElementById('btnStopMic');
       const supportsDisplayMedia = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-      if (active) {
+      const locked = !active && isFinalizing;
+      if (active || locked) {
         btnStart.disabled = true;
         btnStart.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
         if (btnStartMic) {
@@ -1861,6 +1912,10 @@
         }
         btnStop.disabled = false;
         btnStop.className = 'w-full py-2.5 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm cursor-pointer';
+        if (locked) {
+          btnStop.disabled = true;
+          btnStop.className = 'w-full py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 font-semibold text-sm flex items-center justify-center gap-2 transition cursor-not-allowed';
+        }
       } else {
         if (supportsDisplayMedia) {
           btnStart.disabled = false;
@@ -1887,10 +1942,14 @@
     }
 
     function beginRecording(stream, label) {
+      clearLastRecordedAudio();
+      failedChunks = []; // 이전 세션의 실패 구간이 새 회의록에 섞이지 않도록 비움
+      updateFailedChunksBanner();
       audioChunks = [];
       sessionChunkRefs = [];
       chunkIndexCounter = 0;
       currentSessionId = `sess_${Date.now()}`;
+      sessionStartMs = Date.now();
       isRecordingNow = true;
       silenceSeconds = 0;
       const isRealtime = document.getElementById('realtimeChunkToggle')?.checked;
@@ -1977,7 +2036,6 @@
       const decodeCtx = new AudioCtx();
       const targetRate = 16000;
       const decodedSegments = [];
-      let totalSamples = 0;
 
       try {
         for (const b of blobs) {
@@ -1992,7 +2050,6 @@
           const rendered = await offlineCtx.startRendering();
           const ch = rendered.getChannelData(0);
           decodedSegments.push(ch);
-          totalSamples += ch.length;
         }
       } finally {
         decodeCtx.close().catch(() => {});
@@ -2001,12 +2058,22 @@
       return encodePcmToWavBlob(decodedSegments, targetRate);
     }
 
-    function enqueueChunkAnalysis(blob, chunkNum) {
+    let sessionStartMs = 0;
+
+    // 구간 기준 타임스탬프를 녹음 전체 기준으로 변환
+    function shiftTimestamp(ts, offsetSec) {
+      const m = String(ts || '').match(/\d+(?::\d+)+/);
+      const local = m ? m[0].split(':').reduce((sum, v) => sum * 60 + Number(v), 0) : 0;
+      const total = Math.floor(offsetSec + local);
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    function enqueueChunkAnalysis(blob, chunkNum, offsetSec = 0) {
       pendingChunkCount++;
       updatePendingChunkBadge();
       // 단일 청크 오류로 인해 이후 실시간 분석 큐가 중단되지 않도록 .catch() 격리
       pendingChunkQueue = pendingChunkQueue
-        .then(() => analyzeChunkAndAppend(blob, chunkNum))
+        .then(() => analyzeChunkAndAppend(blob, chunkNum, offsetSec))
         .catch((err) => {
           console.error(`청크 큐 오류 (#${chunkNum}):`, err);
         });
@@ -2025,6 +2092,7 @@
         }
       };
       recorder._localChunks = localChunks;
+      recorder._startSec = (Date.now() - sessionStartMs) / 1000;
       mediaRecorder = recorder;
       audioChunks = localChunks;
       recorder.start();
@@ -2043,7 +2111,7 @@
             recordSessionChunk(chunkBlob, mimeType);
             chunkIndexCounter++;
             const idx = chunkIndexCounter;
-            enqueueChunkAnalysis(chunkBlob, idx);
+            enqueueChunkAnalysis(chunkBlob, idx, oldRecorder._startSec);
           } else {
             console.info(`빈/무음 청크 스킵 (${chunkBlob.size} bytes)`);
           }
@@ -2064,7 +2132,7 @@
       }
     }
 
-    async function analyzeChunkAndAppend(blob, chunkNum) {
+    async function analyzeChunkAndAppend(blob, chunkNum, offsetSec = 0) {
       activeAnalysisJobs++;
       const savedKey = getStoredApiKey();
       let uploadedFileName = null;
@@ -2094,22 +2162,9 @@
           audioPart
         ];
 
-        let parsed = null;
-        let lastError = null;
-        for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
-          try {
-            parsed = await callGeminiStructured(parts);
-            break;
-          } catch (err) {
-            lastError = err;
-            if (attempt < MAX_CHUNK_RETRIES) {
-              const delayMs = 2000 * Math.pow(2, attempt);
-              showToast(`실시간 ${chunkNum}번 구간 재시도 중... (${attempt + 1}/${MAX_CHUNK_RETRIES})`, 'info');
-              await new Promise(resolve => setTimeout(resolve, delayMs));
-            }
-          }
-        }
-        if (!parsed) throw lastError || new Error('청크 분석 실패');
+        // 재시도는 callGeminiStructured 내부에서만 수행 (중첩 재시도 방지)
+        const parsed = await callGeminiStructured(parts);
+        parsed.transcript = parsed.transcript.map(t => ({ ...t, timestamp: shiftTimestamp(t.timestamp, offsetSec) }));
 
         if (!state.data) {
           state.data = { summary: '', transcript: [], inquiries: [], answers: [], materialRequests: [] };
@@ -2212,7 +2267,7 @@
       } catch (e) {
         console.error(e);
         if (!failedChunks.some(fc => fc.chunkNum === chunkNum)) {
-          failedChunks.push({ chunkNum, blob });
+          failedChunks.push({ chunkNum, blob, offsetSec });
           updateFailedChunksBanner();
         }
         showToast(`실시간 ${chunkNum}번 구간 분석 실패 (상단 '다시 분석'으로 복구 가능)`, 'error');
@@ -2245,29 +2300,36 @@
       const finalSegmentChunks = recorderToStop._localChunks || audioChunks;
       mediaRecorder = null;
       const mimeFallback = recorderToStop.mimeType || 'audio/webm';
+      isFinalizing = true;
+      setButtonsCapturingState(false);
       recorderToStop.onstop = async () => {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        if (isRealtime) {
-          const lastChunkBlob = new Blob(finalSegmentChunks, { type: mimeFallback });
-          if (lastChunkBlob.size >= MIN_CHUNK_BYTES) {
-            recordSessionChunk(lastChunkBlob, mimeFallback);
-            chunkIndexCounter++;
-            const idx = chunkIndexCounter;
-            enqueueChunkAnalysis(lastChunkBlob, idx);
+        try {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          if (isRealtime) {
+            const lastChunkBlob = new Blob(finalSegmentChunks, { type: mimeFallback });
+            if (lastChunkBlob.size >= MIN_CHUNK_BYTES) {
+              recordSessionChunk(lastChunkBlob, mimeFallback);
+              chunkIndexCounter++;
+              const idx = chunkIndexCounter;
+              enqueueChunkAnalysis(lastChunkBlob, idx, recorderToStop._startSec);
+            }
+            await pendingChunkQueue;
+            const fullBlob = await assembleSessionBlob(mimeFallback);
+            const finalExt = getExtensionFromMime(fullBlob.type || mimeFallback);
+            setLastRecordedAudio(fullBlob, `순천시의회_실시간녹음_${stamp}.${finalExt}`);
+            resetCaptureUI('실시간 분석 완료');
+            if (document.getElementById('autoArchiveToggle')?.checked && state.data) {
+              await saveCurrentToArchive();
+            }
+          } else {
+            const blob = new Blob(finalSegmentChunks, { type: mimeFallback });
+            const ext = getExtensionFromMime(mimeFallback);
+            setLastRecordedAudio(blob, `순천시의회_녹음_${stamp}.${ext}`);
+            await analyzeAudioBlob(blob, lastRecordedFilename);
           }
-          await pendingChunkQueue;
-          const fullBlob = await assembleSessionBlob(mimeFallback);
-          const finalExt = getExtensionFromMime(fullBlob.type || mimeFallback);
-          setLastRecordedAudio(fullBlob, `순천시의회_실시간녹음_${stamp}.${finalExt}`);
-          resetCaptureUI('실시간 분석 완료');
-          if (document.getElementById('autoArchiveToggle')?.checked && state.data) {
-            await saveCurrentToArchive();
-          }
-        } else {
-          const blob = new Blob(finalSegmentChunks, { type: mimeFallback });
-          const ext = getExtensionFromMime(mimeFallback);
-          setLastRecordedAudio(blob, `순천시의회_녹음_${stamp}.${ext}`);
-          await analyzeAudioBlob(blob, lastRecordedFilename);
+        } finally {
+          isFinalizing = false;
+          setButtonsCapturingState(false);
         }
       };
       recorderToStop.stop();
@@ -2283,6 +2345,7 @@
         showToast('현재 AI 분석이 진행 중입니다. 완료된 뒤 다시 업로드해 주세요.', 'error');
         return;
       }
+      if (blockIfBusy() || !confirmDiscard()) return;
 
       if (file.size === 0) {
         showToast('파일 크기가 0바이트입니다. iCloud Drive 파일이라면 먼저 기기에 내려받은 뒤 다시 선택해 주세요.', 'error');
@@ -2578,10 +2641,11 @@ ${state.departments.join(', ')}
         }
       });
 
-      const maxRetries = 2;
+      const maxRetries = MAX_CHUNK_RETRIES;
       let res = null;
       let lastErr = null;
       let usedFallback = false;
+      let parsed = null;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`;
         try {
@@ -2590,9 +2654,18 @@ ${state.departments.join(', ')}
             headers: { 'Content-Type': 'application/json' },
             body: payload
           });
-          if (res.ok) break;
+          if (res.ok) {
+            // 빈 응답·깨진 JSON은 아래 catch에서 같은 횟수 한도로 재시도
+            const json = await res.json();
+            recordApiUsage(model, json?.usageMetadata);
+            const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
+            parsed = safeParseGeminiJson(text);
+            break;
+          }
           if (res.status === 404 && !usedFallback && model !== 'gemini-3.8-flash') {
             usedFallback = true;
+            attempt--; // 모델 전환은 재시도 횟수에서 제외
             model = 'gemini-3.8-flash';
             console.warn('[Gemini] 404 모델 미지원 → gemini-3.8-flash 폴백');
             showToast('기본 모델 응답이 없어 gemini-3.8-flash로 자동 전환합니다.', 'info');
@@ -2603,11 +2676,11 @@ ${state.departments.join(', ')}
           }
           const retryable = res.status === 429 || res.status >= 500;
           if (!retryable || attempt === maxRetries) break;
-          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+          await new Promise(r => setTimeout(r, 2000 * Math.pow(2, attempt)));
         } catch (err) {
           lastErr = err;
           if (attempt === maxRetries) throw lastErr;
-          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+          await new Promise(r => setTimeout(r, 2000 * Math.pow(2, attempt)));
         }
       }
 
@@ -2625,12 +2698,6 @@ ${state.departments.join(', ')}
         throw new Error(`${statusMsg}${errDetail ? ': ' + errDetail : ''}`);
       }
 
-      const json = await res.json();
-      recordApiUsage(model, json?.usageMetadata);
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
-
-      const parsed = safeParseGeminiJson(text);
       const result = {
         summary: parsed?.summary || '',
         transcript: Array.isArray(parsed?.transcript) ? parsed.transcript.filter(Boolean) : [],
@@ -2972,16 +3039,6 @@ ${state.departments.join(', ')}
         }
         return lastKnownDept || '부서 미지정';
       });
-    }
-
-    function inferTranscriptDepartment(item, fallbackDept = '') {
-      const explicit = String(item?.department || '').trim();
-      if (explicit) return explicit;
-      const speaker = String(item?.speaker || '').trim();
-      const deptSet = Array.isArray(state.departments) ? state.departments : [];
-      const matched = deptSet.find(d => d && (speaker === d || speaker.includes(d)));
-      if (matched) return matched;
-      return fallbackDept || '부서 미지정';
     }
 
     function updateQADirect(origInqIdx, origAnsIdx, field, newValue) {
@@ -4412,6 +4469,10 @@ ${state.departments.join(', ')}
     async function loadArchiveItem(id) {
       const target = state.archives.find(a => a.id === id);
       if (!target) return;
+      if (blockIfBusy() || !confirmDiscard()) return;
+      clearLastRecordedAudio();
+      failedChunks = [];
+      updateFailedChunksBanner();
       state.data = JSON.parse(JSON.stringify(target.data));
       clearUndoHistory();
       setDirtyState(false);
@@ -4431,6 +4492,8 @@ ${state.departments.join(', ')}
     function mergeArchiveItem(id) {
       const target = state.archives.find(a => a.id === id);
       if (!target || !target.data) return;
+      if (blockIfBusy()) return;
+      if (!state.data) clearLastRecordedAudio();
 
       if (state.data) {
         pushUndoSnapshot(`아카이브 병합 (${target.title})`);
@@ -5140,14 +5203,10 @@ ${state.departments.join(', ')}
     let pendingDraftEntry = null;
     let draftSaveTimer = null;
 
-    let lastDraftSignature = '';
     function scheduleDraftSave() {
       if (!state.data) return;
-      const sig = JSON.stringify(state.data).length + ':' + (state.bookmarks || []).length;
-      if (sig === lastDraftSignature) return;
       if (draftSaveTimer) clearTimeout(draftSaveTimer);
       draftSaveTimer = setTimeout(async () => {
-        lastDraftSignature = sig;
         try {
           const db = await openAudioDB();
           const tx = db.transaction(ARCHIVE_STORE_NAME, 'readwrite');
@@ -5155,7 +5214,7 @@ ${state.departments.join(', ')}
             id: DRAFT_STORE_KEY,
             title: '임시저장 초안',
             savedAt: new Date().toISOString(),
-            data: JSON.parse(JSON.stringify(state.data)),
+            data: state.data, // IndexedDB put()이 자체 복제하므로 별도 복사 불필요
             bookmarks: [...(state.bookmarks || [])],
             isDraft: true
           });
@@ -5184,6 +5243,8 @@ ${state.departments.join(', ')}
 
     function restoreDraftData() {
       if (!pendingDraftEntry?.data) return;
+      if (blockIfBusy() || !confirmDiscard()) return;
+      clearLastRecordedAudio();
       state.data = JSON.parse(JSON.stringify(pendingDraftEntry.data));
       state.bookmarks = Array.isArray(pendingDraftEntry.bookmarks) ? [...pendingDraftEntry.bookmarks] : [];
       clearUndoHistory();
