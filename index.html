@@ -222,12 +222,11 @@
         return;
       }
 
-      const settingLabel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      const settingLabel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
       const roleLabelMap = {
-        'gemini-3.8-flash': '기본 (default)',
-        'gemini-helium': '범용 (general)',
+        'gemini-4-hydrogen': '기본 (default)',
         'gemini-3.5-flash-lite': '실시간 (realtime)',
-        'gemini-4-hydrogen': '정밀 (precision)'
+        'gemini-helium': '정밀 (precision)'
       };
 
       const targets = [...SITUATION_MODELS];
@@ -310,12 +309,87 @@
       });
     }
 
-    function getSelectedExportFilenamePrefix(sections, isFiltered = false) {
+    function getAvailableExportDepartments() {
+      if (!state.data) return [];
+      const deptSet = new Set();
+      const rawTranscript = (state.data.transcript || []).filter(Boolean);
+      const resolvedDepts = resolveTranscriptDepartments(rawTranscript);
+      resolvedDepts.forEach(d => {
+        if (d) deptSet.add(String(d).trim());
+      });
+      (state.data.inquiries || []).forEach(i => {
+        if (i?.targetDepartment) deptSet.add(String(i.targetDepartment).trim());
+      });
+      (state.data.answers || []).forEach(a => {
+        if (a?.department) deptSet.add(String(a.department).trim());
+      });
+      (state.data.materialRequests || []).forEach(r => {
+        if (r?.department) deptSet.add(String(r.department).trim());
+      });
+      return Array.from(deptSet).filter(Boolean).sort((a, b) => compareByDeptOrder(a, b));
+    }
+
+    function getSelectedExportDepartments() {
+      return Array.from(document.querySelectorAll('.export-dept-cb:checked'))
+        .map(cb => String(cb.value || '').trim())
+        .filter(Boolean);
+    }
+
+    function updateExportDeptCountLabel() {
+      const countEl = document.getElementById('exportDeptSelectedCount');
+      if (!countEl) return;
+      const selected = getSelectedExportDepartments();
+      countEl.textContent = selected.length === 0 ? '(전체)' : `(${selected.length}개 선택)`;
+    }
+
+    function setExportDeptChecks(checked) {
+      document.querySelectorAll('.export-dept-cb').forEach(cb => {
+        cb.checked = Boolean(checked);
+      });
+      updateExportDeptCountLabel();
+    }
+
+    function renderExportDeptPicker() {
+      const wrap = document.getElementById('exportDeptPickerWrap');
+      const listEl = document.getElementById('exportDeptCheckboxList');
+      if (!wrap || !listEl) return;
+
+      const depts = getAvailableExportDepartments();
+      if (!state.data || depts.length === 0) {
+        listEl.innerHTML = '';
+        wrap.classList.add('hidden');
+        updateExportDeptCountLabel();
+        return;
+      }
+
+      const prevSelected = new Set(getSelectedExportDepartments());
+      listEl.innerHTML = depts.map(dept => {
+        const checkedAttr = prevSelected.has(dept) ? 'checked' : '';
+        return `
+          <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-slate-200 cursor-pointer text-slate-700 truncate" title="${escapeHtml(dept)}">
+            <input type="checkbox" value="${escapeHtml(dept)}" ${checkedAttr}
+              onchange="updateExportDeptCountLabel()"
+              class="export-dept-cb w-3.5 h-3.5 accent-blue-600 rounded shrink-0" />
+            <span class="truncate">${escapeHtml(dept)}</span>
+          </label>
+        `;
+      }).join('');
+
+      wrap.classList.remove('hidden');
+      updateExportDeptCountLabel();
+    }
+
+    function getSelectedExportFilenamePrefix(sections, isFiltered = false, selectedDepts = []) {
       const dateStr = new Date().toISOString().slice(0, 10);
       const labelMap = { transcript: '회의록', qa: 'Q&A', requests: '요구자료' };
       const names = sections.map(s => labelMap[s]).filter(Boolean).join('_');
+      const deptPart = selectedDepts.length === 0
+        ? ''
+        : selectedDepts.length <= 2
+          ? `_${selectedDepts.join('_').replace(/[\\/:*?"<>|]/g, '_')}`
+          : `_부서${selectedDepts.length}개`;
       const suffix = isFiltered ? '_필터결과' : '';
-      return `순천시의회_${names || '선택항목'}_${dateStr}${suffix}`;
+      return `순천시의회_${names || '선택항목'}${deptPart}_${dateStr}${suffix}`;
     }
 
     function buildMultiSectionReportHtml(sections, ds) {
@@ -353,7 +427,7 @@
         if (format === 'pdf') return exportToPDF(sections[0]);
       }
       const ds = getExportDataset();
-      const prefix = getSelectedExportFilenamePrefix(sections, ds.isFiltered);
+      const prefix = getSelectedExportFilenamePrefix(sections, ds.isFiltered, ds.selectedDepts);
       if (format === 'xlsx') {
         await downloadStyledExcel(sections, ds, prefix);
         showToast(`선택한 ${sections.length}개 항목의 엑셀(.xlsx) 파일이 다운로드되었습니다.`, 'success');
@@ -623,10 +697,9 @@
           <select id="quickModelSelect" onchange="handleQuickModelChange(this.value)"
             class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium">
             <optgroup label="상황별 추천 모델">
-              <option value="gemini-3.8-flash">gemini-3.8-flash (기본)</option>
-              <option value="gemini-helium">gemini-helium (범용)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (기본)</option>
               <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (실시간)</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (정밀)</option>
+              <option value="gemini-helium">gemini-helium (정밀)</option>
             </optgroup>
             <option value="custom">직접 입력 (커스텀 모델 ID)</option>
           </select>
@@ -735,8 +808,8 @@
             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
             </svg>
-            녹음 파일 직접 업로드 (.mp3, .wav, .m4a, .webm, .caf)
-            <input type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.caf,.aac,.ogg,.flac,.mp4" class="hidden" onchange="handleAudioFileUpload(event)" />
+            녹음 파일 직접 업로드 (다중 선택 · .mp3, .wav, .m4a, .webm, .caf)
+            <input type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.webm,.caf,.aac,.ogg,.flac,.mp4" class="hidden" onchange="handleAudioFileUpload(event)" />
           </label>
         </div>
       </div>
@@ -767,6 +840,24 @@
             <span class="text-[11px] font-semibold text-slate-700">현재 필터·검색 결과만 내보내기</span>
             <input id="exportFilteredOnlyToggle" type="checkbox" class="w-3.5 h-3.5 accent-blue-600 rounded" />
           </label>
+
+          <!-- 특정 부서 다중 선택 내보내기 -->
+          <div id="exportDeptPickerWrap" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-700">
+                내보낼 부서 선택 <span id="exportDeptSelectedCount" class="text-blue-600">(전체)</span>
+              </span>
+              <div class="flex items-center gap-1.5 text-[10px]">
+                <button type="button" onclick="setExportDeptChecks(true)" class="text-blue-600 hover:underline font-semibold">전체</button>
+                <span class="text-slate-300">|</span>
+                <button type="button" onclick="setExportDeptChecks(false)" class="text-slate-500 hover:underline font-semibold">해제</button>
+              </div>
+            </div>
+            <div id="exportDeptCheckboxList" class="max-h-32 overflow-y-auto grid grid-cols-2 gap-1.5 text-[11px]"></div>
+            <p class="text-[10px] text-slate-500">
+              체크가 없으면 전체 부서를 내보내고, 1개 이상 체크하면 선택한 부서만 내보냅니다.
+            </p>
+          </div>
 
 
           <!-- 항목 선택 내보내기 -->
@@ -950,14 +1041,14 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-navy-900">의원 명단 (쉼표 또는 줄바꿈 구분)</label>
-            <span id="councilorCountLabel" class="text-[11px] text-blue-600 font-bold">25명</span>
+            <span id="councilorCountLabel" class="text-[11px] text-blue-600 font-bold">0명</span>
           </div>
           <textarea id="councilorTextarea" rows="5" oninput="updateRosterCounts()" class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono leading-relaxed"></textarea>
         </div>
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-navy-900">순천시 집행부 부서명 (읍면동 제외 · 쉼표 또는 줄바꿈 구분)</label>
-            <span id="departmentCountLabel" class="text-[11px] text-emerald-600 font-bold">66개 부서</span>
+            <span id="departmentCountLabel" class="text-[11px] text-emerald-600 font-bold">0개 부서</span>
           </div>
           <textarea id="departmentTextarea" rows="6" oninput="updateRosterCounts()" class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono leading-relaxed"></textarea>
         </div>
@@ -1336,52 +1427,9 @@
     const USAGE_STORAGE_KEY = 'suncheon_council_gemini_usage_v1';
     const THEME_STORAGE_KEY = 'suncheon_council_theme';
 
-    const DEFAULT_COUNCILORS = [
-      '유영철(의장)',
-      '이향기(부의장/행자위)',
-      '이현재(운영위원장/행자위)',
-      '장경원(행자위원장)',
-      '주우성(행자위부위원장/운영위/예결위)',
-      '이영란(행자위)',
-      '최미희(행자위)',
-      '김미영(행자위/예결위)',
-      '이재현(행자위/예결위)',
-      '정광현(문경위원장)',
-      '김성하(문경위부위원장/운영위/예결위)',
-      '이복남(문경위)',
-      '우성원(문경위)',
-      '노금희(문경위)',
-      '정영근(문경위/운영위부위원장/예결위)',
-      '정수진(문경위)',
-      '김재진(문경위/운영위/예결위부위원장)',
-      '양동진(도건위원장)',
-      '한정민(도건위부위원장/운영위/예결위)',
-      '정홍준(도건위)',
-      '신화철(도건위/예결위원장)',
-      '서선란(도건위)',
-      '김용찬(도건위/운영위)',
-      '손두기(도건위)',
-      '김희강(도건위/운영위/예결위)'
-    ];
+    const DEFAULT_COUNCILORS = [];
 
-    const DEFAULT_DEPARTMENTS = [
-      '의회사무국', '시민주권담당관', '비서실', '감사실', '홍보실',
-      '총무과', '자치행정과', '세정과', '징수과', '회계과', '민원행정과',
-      '기획과', '예산과', '콘텐츠정책과', '도시전략과',
-      '신성장산업과', '첨단산업과', '경제진흥과', '디지털정책과',
-      '문화예술과', '관광과', '국가유산과', '체육산업과', '체육시설운영과',
-      '청년정책과', '평생교육과', '도서관운영과',
-      '사회복지과', '노인복지과', '보육아동과', '가족복지과',
-      '도시계획과', '건설과', '건축과', '허가과', '도시공간재생과', '신청사건립과',
-      '안전총괄과', '교통정책과', '교통관리과', '도로과', '공원녹지과', '토지정보과',
-      '청소자원과', '기후에너지과', '환경관리과', '산림자원과',
-      '농업정책과', '친환경농업과', '농식품유통과', '동물자원과',
-      '보건의료과', '질병관리과', '식품위생과', '건강증진과',
-      '농촌진흥과', '기술보급과',
-      '맑은물행정과', '상수도과', '하수도과',
-      '정원운영과', '정원시설과', '순천만보전과', '해양수산과',
-      '낙안읍성지원사업소', '문화예술회관'
-    ];
+    const DEFAULT_DEPARTMENTS = [];
 
     const state = {
       councilors: [...DEFAULT_COUNCILORS],
@@ -1598,9 +1646,9 @@
         if (deptSelect) deptSelect.value = '';
         await loadArchivesFromDB();
         await checkDraftRecovery();
-        const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
-        syncModelSelect(savedModel === 'auto' ? 'gemini-3.8-flash' : savedModel);
-        if (savedModel === 'auto') localStorage.setItem(MODEL_STORAGE_KEY, 'gemini-3.8-flash');
+        const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
+        syncModelSelect(savedModel === 'auto' ? 'gemini-4-hydrogen' : savedModel);
+        if (savedModel === 'auto') localStorage.setItem(MODEL_STORAGE_KEY, 'gemini-4-hydrogen');
         updateArchiveBadge();
         updateUsageBadge();
         updateErrorLogBadge();
@@ -2065,14 +2113,14 @@
         const prevCustom = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
         const input = window.prompt('사용할 커스텀 Gemini 모델 ID를 입력해 주세요. (예: gemini-4-hydrogen)', prevCustom);
         if (input === null) {
-          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
           syncModelSelect(savedModel);
           return;
         }
         const customId = input.trim();
         if (!customId) {
           showToast('커스텀 모델 ID를 입력해 주세요.', 'error');
-          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
           syncModelSelect(savedModel);
           return;
         }
@@ -2102,8 +2150,8 @@
         input.type = 'password';
       }
       if (toggleBtn) toggleBtn.textContent = '표시';
-      let savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
-      if (savedModel === 'auto') savedModel = 'gemini-3.8-flash';
+      let savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
+      if (savedModel === 'auto') savedModel = 'gemini-4-hydrogen';
       syncModelSelect(savedModel);
       document.getElementById('apiKeyModal').classList.remove('hidden');
     }
@@ -2123,7 +2171,7 @@
 
     function saveApiKey() {
       const key = document.getElementById('apiKeyInput').value.trim();
-      const model = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      const model = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
       const sessionOnly = Boolean(document.getElementById('apiKeySessionOnlyToggle')?.checked);
       localStorage.setItem(API_KEY_SESSION_MODE_KEY, sessionOnly ? 'true' : 'false');
       if (key) {
@@ -2648,6 +2696,9 @@
         return await mergeAudioBlobsToWav(blobs);
       } catch (err) {
         console.warn('WAV 병합 실패, 원본 Blob 단순 병합으로 폴백:', err);
+        if (typeof logError === 'function') {
+          logError('WAV 병합 폴백', err, 'WARN');
+        }
         showToast('일부 구간 WAV 병합에 실패하여 원본 형식으로 저장했습니다. (재생 탐색이 제한될 수 있습니다)', 'info');
         return new Blob(blobs, { type: mimeFallback });
       }
@@ -2727,6 +2778,9 @@
       const mimeType = oldRecorder.mimeType || 'audio/webm';
 
       oldRecorder.onstop = () => {
+        if (audioChunks === segmentChunks) {
+          audioChunks = mediaRecorder?._localChunks || [];
+        }
         try {
           const chunkBlob = new Blob(segmentChunks, { type: mimeType });
           if (chunkBlob.size >= MIN_CHUNK_BYTES) {
@@ -2964,8 +3018,8 @@
     }
 
     async function handleAudioFileUpload(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
+      const rawFiles = event.target.files ? Array.from(event.target.files) : [];
+      if (rawFiles.length === 0) return;
       event.target.value = '';
 
       if (isAnyAnalysisRunning()) {
@@ -2974,25 +3028,91 @@
       }
       if (blockIfBusy() || !confirmDiscard()) return;
 
-      if (file.size === 0) {
-        showToast('파일 크기가 0바이트입니다. iCloud Drive 파일이라면 먼저 기기에 내려받은 뒤 다시 선택해 주세요.', 'error');
+      const validFiles = [];
+      for (const file of rawFiles) {
+        if (file.size === 0) {
+          showToast(`"${file.name}" 파일 크기가 0바이트입니다. iCloud에서 내려받은 뒤 다시 선택해 주세요.`, 'error');
+          continue;
+        }
+        try {
+          await file.slice(0, Math.min(64, file.size)).arrayBuffer();
+          validFiles.push(file);
+        } catch (readErr) {
+          console.error('파일 읽기 테스트 실패:', file.name, readErr);
+          const detail = readErr?.name || readErr?.message || '알 수 없는 오류';
+          showToast(`"${file.name}" 파일을 읽을 수 없습니다 (${detail}).`, 'error');
+        }
+      }
+
+      if (validFiles.length === 0) return;
+
+      // 단일 파일 업로드: 기존 동작 유지
+      if (validFiles.length === 1) {
+        const single = validFiles[0];
+        setLastRecordedAudio(single, single.name);
+        await analyzeAudioBlob(single, single.name, { append: false, skipAutoArchive: false, fileLabel: single.name });
         return;
       }
 
-      try {
-        await file.slice(0, Math.min(64, file.size)).arrayBuffer();
-      } catch (readErr) {
-        console.error('파일 읽기 테스트 실패:', readErr);
-        const detail = readErr?.name || readErr?.message || '알 수 없는 오류';
-        showToast(`파일을 읽을 수 없습니다 (${detail}). iCloud에서 "지금 다운로드" 후 다시 시도해 주세요.`, 'error');
-        return;
+      // 다중 파일 업로드: 순차 분석 + 중복 제거 누적 + 오디오 트랙 병합 등록
+      clearLastRecordedAudio();
+      mergedArchiveAudios = [];
+      let succeeded = 0;
+      let failed = 0;
+
+      showToast(`총 ${validFiles.length}개 녹음 파일 순차 분석을 시작합니다.`, 'info');
+
+      for (let i = 0; i < validFiles.length; i++) {
+        const file = validFiles[i];
+        const trackId = `upload_${Date.now()}_${i}`;
+        const label = `[${i + 1}/${validFiles.length}] ${file.name}`;
+        setLastRecordedAudio(file, file.name);
+        try {
+          const ok = await analyzeAudioBlob(file, file.name, {
+            append: i > 0,
+            skipAutoArchive: true,
+            fileLabel: label,
+            audioTrackId: trackId
+          });
+          if (ok) {
+            succeeded++;
+            const measuredDur = await measureAudioDuration(file);
+            mergedArchiveAudios.push({
+              id: trackId,
+              title: file.name.replace(/\.[^/.]+$/, ''),
+              departments: [],
+              blob: file,
+              filename: file.name,
+              offsetSec: 0,
+              durationSec: measuredDur
+            });
+            recalculateMergedAudioOffsets();
+            updateMergedAudioSelectUI();
+          } else {
+            failed++;
+          }
+        } catch (err) {
+          console.error('다중 파일 분석 실패:', file.name, err);
+          failed++;
+        }
       }
 
-      setLastRecordedAudio(file, file.name);
-      await analyzeAudioBlob(file, file.name);
+      if (succeeded > 0) {
+        showToast(
+          `다중 파일 순차 분석 완료: 성공 ${succeeded}건${failed > 0 ? `, 실패 ${failed}건` : ''}`,
+          failed > 0 ? 'info' : 'success'
+        );
+        if (document.getElementById('autoArchiveToggle')?.checked && state.data) {
+          await saveCurrentToArchive();
+        }
+      } else {
+        showToast('선택한 녹음 파일 분석에 모두 실패했습니다.', 'error');
+      }
     }
 
-    async function analyzeAudioBlob(blob, fallbackName = '') {
+    async function analyzeAudioBlob(blob, fallbackName = '', options = {}) {
+      const { append = false, skipAutoArchive = false, fileLabel = '', audioTrackId = '' } = options || {};
+      const labelPrefix = fileLabel ? `${fileLabel} · ` : '';
       const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
       activeAnalysisJobs++;
       const savedKey = getStoredApiKey();
@@ -3016,7 +3136,7 @@
 
           if (useFileApi) {
             showLoading(
-              `대용량 오디오 업로드 중 (${currentMb}MB)`,
+              `${labelPrefix}대용량 오디오 업로드 중 (${currentMb}MB)`,
               'Gemini File API를 통해 대용량 녹음 파일을 업로드하고 있습니다...'
             );
             const uploadedFile = await uploadToGeminiFileApi(currentBlob, currentMime, savedKey, currentName);
@@ -3024,14 +3144,14 @@
             await waitForGeminiFileActive(uploadedFile.name, savedKey);
             audioPart = { fileData: { mimeType: currentMime, fileUri: uploadedFile.uri } };
           } else {
-            showLoading('음성 파일 전사 및 실명 분석 중', 'Gemini AI가 음성을 듣고 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...');
+            showLoading(`${labelPrefix}음성 파일 전사 및 실명 분석 중`, 'Gemini AI가 음성을 듣고 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...');
             const base64Data = await blobToBase64(currentBlob);
             audioPart = { inlineData: { mimeType: currentMime, data: base64Data } };
           }
 
-          const selectedModelNow = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
-          const activeModelLabel = selectedModelNow === 'auto' ? 'gemini-3.8-flash' : selectedModelNow;
-          showLoading('음성 파일 전사 및 실명 분석 중', `[${activeModelLabel}] 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...`);
+          const selectedModelNow = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
+          const activeModelLabel = selectedModelNow === 'auto' ? 'gemini-4-hydrogen' : selectedModelNow;
+          showLoading(`${labelPrefix}음성 파일 전사 및 실명 분석 중`, `[${activeModelLabel}] 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...`);
           return await callGeminiStructured([
             { text: promptText },
             audioPart
@@ -3060,17 +3180,57 @@
           parsed = await runAnalysis(targetBlob, mimeType, targetBlob.name || effectiveName);
         }
 
-        state.data = parsed;
-        clearUndoHistory();
-        setDirtyState(true);
-        populateFilterSelect(false);
+        if (audioTrackId && Array.isArray(parsed.transcript)) {
+          parsed.transcript = parsed.transcript.map(t => (t && !t._audioId ? { ...t, _audioId: audioTrackId } : t));
+        }
+
+        if (append && state.data) {
+          pushUndoSnapshot(`다중 파일 누적 (${effectiveName})`);
+          const normKey = (s) => String(s || '').replace(/\s+/g, '').replace(/[.,!?]/g, '');
+          const appendUnique = (dest, src, keyFn) => {
+            if (!Array.isArray(src) || src.length === 0) return;
+            const seen = new Set(dest.map(item => keyFn(item)));
+            for (const item of src) {
+              if (!item) continue;
+              const k = keyFn(item);
+              if (!seen.has(k)) {
+                seen.add(k);
+                dest.push(item);
+              }
+            }
+          };
+          if (!Array.isArray(state.data.transcript)) state.data.transcript = [];
+          if (!Array.isArray(state.data.inquiries)) state.data.inquiries = [];
+          if (!Array.isArray(state.data.answers)) state.data.answers = [];
+          if (!Array.isArray(state.data.materialRequests)) state.data.materialRequests = [];
+          state.data.transcript = ensureTranscriptIds(state.data.transcript);
+
+          appendUnique(state.data.transcript, parsed.transcript, (t) => `${normKey(t?.speaker)}|${normKey(t?.content).slice(0, 120)}`);
+          appendUnique(state.data.inquiries, parsed.inquiries, (i) => `${normKey(i?.councilor)}|${normKey(i?.summary)}`);
+          appendUnique(state.data.answers, parsed.answers, (a) => `${normKey(a?.councilor)}|${normKey(a?.department)}|${normKey(a?.summary)}`);
+          appendUnique(state.data.materialRequests, parsed.materialRequests, (r) => `${normKey(r?.councilor)}|${normKey(r?.department)}|${normKey(r?.documentName)}`);
+          if (parsed.summary) {
+            state.data.summary = state.data.summary
+              ? `${state.data.summary}\n[추가: ${effectiveName}] ${parsed.summary}`
+              : parsed.summary;
+          }
+          setDirtyState(true);
+          populateFilterSelect(true);
+        } else {
+          state.data = parsed;
+          clearUndoHistory();
+          setDirtyState(true);
+          populateFilterSelect(false);
+        }
+
         updateStats();
         renderActiveTab();
-        showToast('오디오 전사 및 실명 분석이 완료되었습니다!', 'success');
+        showToast(`${labelPrefix}오디오 전사 및 실명 분석이 완료되었습니다!`, 'success');
 
-        if (document.getElementById('autoArchiveToggle')?.checked) {
+        if (!skipAutoArchive && document.getElementById('autoArchiveToggle')?.checked) {
           await saveCurrentToArchive();
         }
+        return true;
       } catch (e) {
         console.error(e);
         const rawMsg = String(e?.message || '');
@@ -3079,8 +3239,9 @@
         } else if (rawMsg.includes('Failed to fetch') || rawMsg.includes('Load failed')) {
           showToast('업로드 연결에 실패했습니다. HTTPS 네트워크 상태와 Gemini API 키 설정을 확인해 주세요.', 'error');
         } else {
-          showToast(`오디오 분석 실패: ${rawMsg || 'API 키와 네트워크를 확인해 주세요.'}`, 'error');
+          showToast(`${labelPrefix}오디오 분석 실패: ${rawMsg || 'API 키와 네트워크를 확인해 주세요.'}`, 'error');
         }
+        return false;
       } finally {
         if (uploadedFileName) {
           deleteGeminiFile(uploadedFileName, savedKey).catch(() => {});
@@ -3223,18 +3384,17 @@
     }
 
     const SITUATION_MODELS = [
-      'gemini-3.8-flash',
-      'gemini-helium',
+      'gemini-4-hydrogen',
       'gemini-3.5-flash-lite',
-      'gemini-4-hydrogen'
+      'gemini-helium'
     ];
     async function callGeminiStructured(parts, meta = {}) {
       const apiKey = (getStoredApiKey()).trim();
-      const selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      const selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-4-hydrogen';
       const customSavedModel = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
-      let model = (!selectedModel || selectedModel === 'auto') ? 'gemini-3.8-flash' : selectedModel;
+      let model = (!selectedModel || selectedModel === 'auto') ? 'gemini-4-hydrogen' : selectedModel;
       if (!SITUATION_MODELS.includes(model) && model !== customSavedModel && selectedModel !== 'custom') {
-        model = 'gemini-3.8-flash';
+        model = 'gemini-4-hydrogen';
       }
 
       const systemInstruction = `당신은 대한민국 순천시의회 전문 속기사 및 회의록 분석 AI입니다.
@@ -3293,12 +3453,12 @@ ${state.departments.join(', ')}
             headers: { 'Content-Type': 'application/json' },
             body: payload
           });
-          if (res.status === 404 && !usedFallback && fallbackCount < 1 && model !== 'gemini-3.8-flash') {
+          if (res.status === 404 && !usedFallback && fallbackCount < 1 && model !== 'gemini-4-hydrogen') {
             usedFallback = true;
             fallbackCount++;
-            model = 'gemini-3.8-flash';
-            console.warn('[Gemini] 404 모델 미지원 → gemini-3.8-flash 폴백');
-            showToast('기본 모델 응답이 없어 gemini-3.8-flash로 자동 전환합니다.', 'info');
+            model = 'gemini-4-hydrogen';
+            console.warn('[Gemini] 404 모델 미지원 → gemini-4-hydrogen 폴백');
+            showToast('기본 모델 응답이 없어 gemini-4-hydrogen로 자동 전환합니다.', 'info');
             attempt = -1;
             continue;
           }
@@ -3313,7 +3473,11 @@ ${state.departments.join(', ')}
           }
           const json = await res.json();
           recordApiUsage(model, json?.usageMetadata);
-          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const responseParts = json?.candidates?.[0]?.content?.parts || [];
+          const text = responseParts
+            .map(p => (typeof p?.text === 'string' ? p.text : ''))
+            .join('')
+            .trim();
           if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
           parsed = safeParseGeminiJson(text);
           break;
@@ -4166,9 +4330,8 @@ ${state.departments.join(', ')}
         dept: resolvedDepts[origIdx]
       }));
 
-      const bookmarkSet = new Set(Array.isArray(state.bookmarks) ? state.bookmarks : []);
       const list = enriched.filter(({ t, origIdx, dept }) => {
-        if (state.bookmarksOnly && !bookmarkSet.has(origIdx)) return false;
+        if (state.bookmarksOnly && !isTranscriptBookmarked(t, origIdx)) return false;
         if (filter !== 'all' && t?.speaker !== filter && dept !== filter) return false;
         if (keyword && !matchesKeyword([t?.speaker, t?.content, t?.timestamp, dept], keyword)) return false;
         return true;
@@ -4266,7 +4429,7 @@ ${state.departments.join(', ')}
                   class="px-2 py-0.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-300 text-slate-600 hover:text-blue-700 text-[10px] font-bold transition">
                   수정하기
                 </button>
-                <button type="button" onclick="toggleTranscriptBookmark(${origIdx})" class="text-xs ${(state.bookmarks||[]).includes(origIdx) ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}" title="중요 발언 북마크">★</button>
+                <button type="button" onclick="toggleTranscriptBookmark('${escapeJsArg(t?._id || String(origIdx))}')" class="text-xs ${isTranscriptBookmarked(t, origIdx) ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}" title="중요 발언 북마크">★</button>
                 <button type="button" data-audio-id="${escapeHtml(t?._audioId || '')}" data-dept="${escapeHtml(t?.department || dept || '')}" onclick="seekAudioToTimestamp(this.textContent.trim(), this.dataset.audioId, this.dataset.dept)" class="text-[11px] font-mono text-indigo-600 hover:underline">${escapeHtml(t?.timestamp || '')}</button>
               </div>
             </div>
@@ -5077,15 +5240,14 @@ ${state.departments.join(', ')}
 
       if (!preserveSelection) {
         select.value = 'all';
-        return;
-      }
-      if (prev !== 'all' && renamedFrom && renamedTo && prev === renamedFrom && names.has(renamedTo)) {
+      } else if (prev !== 'all' && renamedFrom && renamedTo && prev === renamedFrom && names.has(renamedTo)) {
         select.value = renamedTo;
       } else if (names.has(prev)) {
         select.value = prev;
       } else {
         select.value = 'all';
       }
+      renderExportDeptPicker();
     }
 
     function syncSummaryPanel() {
@@ -5495,6 +5657,7 @@ ${state.departments.join(', ')}
           (target.data?.inquiries || []).forEach(i => { if (i?.targetDepartment) trackDepts.add(String(i.targetDepartment).trim()); });
           (target.data?.answers || []).forEach(a => { if (a?.department) trackDepts.add(String(a.department).trim()); });
           (target.data?.materialRequests || []).forEach(r => { if (r?.department) trackDepts.add(String(r.department).trim()); });
+          const measuredDur = await measureAudioDuration(record.blob);
           mergedArchiveAudios.push({
             id,
             title: target.title,
@@ -5502,8 +5665,9 @@ ${state.departments.join(', ')}
             blob: record.blob,
             filename: fname,
             offsetSec: prevEnd,
-            durationSec: 0
+            durationSec: measuredDur
           });
+          recalculateMergedAudioOffsets();
           audioAdded = true;
         }
         if (!lastRecordedBlob) {
@@ -5556,6 +5720,7 @@ ${state.departments.join(', ')}
       };
 
       if (!Array.isArray(state.data.transcript)) state.data.transcript = [];
+      state.data.transcript = ensureTranscriptIds(state.data.transcript);
       if (!Array.isArray(state.data.inquiries)) state.data.inquiries = [];
       if (!Array.isArray(state.data.answers)) state.data.answers = [];
       if (!Array.isArray(state.data.materialRequests)) state.data.materialRequests = [];
@@ -5598,9 +5763,12 @@ ${state.departments.join(', ')}
     // 9. 엑셀 (.xlsx), 한글 호환 (.hwpx), PDF (.pdf) 내보내기 (헤더 보장 + 필터 반영)
     // =========================================================================
     function getExportDataset() {
-      const filteredOnly = document.getElementById('exportFilteredOnlyToggle')?.checked;
+      const filteredOnly = Boolean(document.getElementById('exportFilteredOnlyToggle')?.checked);
       const filter = document.getElementById('speakerFilterSelect')?.value || 'all';
       const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+      const selectedDepts = getSelectedExportDepartments();
+      const selectedDeptSet = new Set(selectedDepts);
+      const hasDeptSelection = selectedDeptSet.size > 0;
 
       const rawTranscript = (state.data?.transcript || []).filter(Boolean);
       const resolvedDepts = resolveTranscriptDepartments(rawTranscript);
@@ -5614,46 +5782,62 @@ ${state.departments.join(', ')}
 
       const { pairs: allPairs, orphanAnswers: allOrphans } = buildMatchedQAPairsWithOrphans(allInquiries, allAnswers);
 
-      if (!filteredOnly || (filter === 'all' && !keyword)) {
+      const applyFilterAndKeyword = (!filteredOnly && !hasDeptSelection) || (filter === 'all' && !keyword && !hasDeptSelection);
+      if (applyFilterAndKeyword) {
         return {
           transcript: allTranscript,
           pairs: allPairs,
           orphanAnswers: allOrphans,
           requests: allRequests,
+          selectedDepts: [],
           isFiltered: false,
           filterLabel: ''
         };
       }
 
       const transcript = allTranscript.filter(t => {
-        if (filter !== 'all' && t?.speaker !== filter && t?._resolvedDept !== filter) return false;
-        if (keyword && !JSON.stringify(t).toLowerCase().includes(keyword)) return false;
+        const dept = String(t?._resolvedDept || t?.department || '부서 미지정').trim();
+        if (hasDeptSelection && !selectedDeptSet.has(dept)) return false;
+        if (filteredOnly && filter !== 'all' && t?.speaker !== filter && dept !== filter) return false;
+        if (filteredOnly && keyword && !matchesKeyword([t?.speaker, t?.content, t?.timestamp, dept], keyword)) return false;
         return true;
       });
+
       const pairs = allPairs.filter(({ inq, ans }) => {
-        if (filter !== 'all' && inq?.councilor !== filter && ans?.department !== filter) return false;
-        if (keyword && !matchesKeyword([inq?.councilor, inq?.category, inq?.targetDepartment, inq?.summary, inq?.detail, ans?.councilor, ans?.department, ans?.summary, ans?.actionPlan], keyword)) return false;
+        const dept = String(ans?.department || inq?.targetDepartment || '부서 미지정').trim();
+        if (hasDeptSelection && !selectedDeptSet.has(dept)) return false;
+        if (filteredOnly && filter !== 'all' && inq?.councilor !== filter && dept !== filter) return false;
+        if (filteredOnly && keyword && !matchesKeyword([inq?.councilor, inq?.category, inq?.targetDepartment, inq?.summary, inq?.detail, ans?.councilor, ans?.department, ans?.summary, ans?.actionPlan], keyword)) return false;
         return true;
       });
+
       const orphanAnswers = allOrphans.filter(({ ans }) => {
-        if (filter !== 'all' && ans?.councilor !== filter && ans?.department !== filter) return false;
-        if (keyword && !matchesKeyword([ans?.councilor, ans?.department, ans?.summary, ans?.actionPlan], keyword)) return false;
+        const dept = String(ans?.department || '부서 미지정').trim();
+        if (hasDeptSelection && !selectedDeptSet.has(dept)) return false;
+        if (filteredOnly && filter !== 'all' && ans?.councilor !== filter && dept !== filter) return false;
+        if (filteredOnly && keyword && !matchesKeyword([ans?.councilor, ans?.department, ans?.summary, ans?.actionPlan], keyword)) return false;
         return true;
       });
+
       const requests = allRequests.filter(r => {
-        if (filter !== 'all' && r?.councilor !== filter && r?.department !== filter) return false;
-        if (keyword && !matchesKeyword([r?.councilor, r?.department, r?.documentName, r?.detailScope, r?.deadline], keyword)) return false;
+        const dept = String(r?.department || '부서 미지정').trim();
+        if (hasDeptSelection && !selectedDeptSet.has(dept)) return false;
+        if (filteredOnly && filter !== 'all' && r?.councilor !== filter && dept !== filter) return false;
+        if (filteredOnly && keyword && !matchesKeyword([r?.councilor, r?.department, r?.documentName, r?.detailScope, r?.deadline], keyword)) return false;
         return true;
       });
 
       const parts = [];
-      if (filter !== 'all') parts.push(filter);
-      if (keyword) parts.push(`검색:${keyword}`);
+      if (hasDeptSelection) parts.push(`부서: ${selectedDepts.join(', ')}`);
+      if (filteredOnly && filter !== 'all') parts.push(filter);
+      if (filteredOnly && keyword) parts.push(`검색:${keyword}`);
+
       return {
         transcript,
         pairs,
         orphanAnswers,
         requests,
+        selectedDepts,
         isFiltered: true,
         filterLabel: parts.join(' / ')
       };
@@ -6321,11 +6505,14 @@ ${state.departments.join(', ')}
     function sanitizeTranscriptData(parsed) {
       const removeFillers = document.getElementById('removeFillersToggle')?.checked ?? true;
       if (!parsed) return parsed;
-      if (removeFillers && Array.isArray(parsed.transcript)) {
-        parsed.transcript = parsed.transcript.map(item => ({
-          ...item,
-          content: cleanFillerWords(item?.content || '')
-        }));
+      if (Array.isArray(parsed.transcript)) {
+        if (removeFillers) {
+          parsed.transcript = parsed.transcript.map(item => ({
+            ...item,
+            content: cleanFillerWords(item?.content || '')
+          }));
+        }
+        parsed.transcript = ensureTranscriptIds(parsed.transcript);
       }
       if (Array.isArray(parsed.materialRequests)) {
         parsed.materialRequests = sanitizeMaterialRequests(parsed.materialRequests);
@@ -6381,6 +6568,9 @@ ${state.departments.join(', ')}
       if (blockIfBusy() || !confirmDiscard()) return;
       clearLastRecordedAudio();
       state.data = JSON.parse(JSON.stringify(pendingDraftEntry.data));
+      if (Array.isArray(state.data.transcript)) {
+        state.data.transcript = ensureTranscriptIds(state.data.transcript);
+      }
       state.bookmarks = Array.isArray(pendingDraftEntry.bookmarks) ? [...pendingDraftEntry.bookmarks] : [];
       clearUndoHistory();
       setDirtyState(true);
@@ -6398,11 +6588,34 @@ ${state.departments.join(', ')}
       showToast('임시저장 초안을 삭제했습니다.', 'info');
     }
 
-    function toggleTranscriptBookmark(idx) {
+    function ensureTranscriptIds(list) {
+      if (!Array.isArray(list)) return [];
+      const seen = new Set();
+      return list.map((item, idx) => {
+        if (!item || typeof item !== 'object') return item;
+        let id = String(item._id || '').trim();
+        if (!id || seen.has(id)) {
+          id = `tr_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`;
+        }
+        seen.add(id);
+        return { ...item, _id: id };
+      });
+    }
+
+    function isTranscriptBookmarked(item, origIdx) {
+      const key = item?._id || String(origIdx);
+      return Array.isArray(state.bookmarks) && state.bookmarks.includes(key);
+    }
+
+    function toggleTranscriptBookmark(itemOrIdx) {
       if (!Array.isArray(state.bookmarks)) state.bookmarks = [];
-      const pos = state.bookmarks.indexOf(idx);
+      const rawItem = typeof itemOrIdx === 'number'
+        ? state.data?.transcript?.[itemOrIdx]
+        : state.data?.transcript?.find(t => t?._id === itemOrIdx);
+      const key = rawItem?._id || String(itemOrIdx);
+      const pos = state.bookmarks.indexOf(key);
       if (pos >= 0) state.bookmarks.splice(pos, 1);
-      else state.bookmarks.push(idx);
+      else state.bookmarks.push(key);
       scheduleDraftSave();
       renderActiveTab();
     }
@@ -6602,6 +6815,41 @@ ${state.departments.join(', ')}
       loopPointB = null;
       isAudioLoopEnabled = false;
       updateLoopUI();
+    }
+
+    async function measureAudioDuration(blob) {
+      return new Promise((resolve) => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio();
+          const cleanup = () => {
+            audio.removeAttribute('src');
+            audio.load();
+            URL.revokeObjectURL(url);
+          };
+          audio.preload = 'metadata';
+          audio.onloadedmetadata = () => {
+            const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+            cleanup();
+            resolve(dur);
+          };
+          audio.onerror = () => {
+            cleanup();
+            resolve(0);
+          };
+          audio.src = url;
+        } catch (_) {
+          resolve(0);
+        }
+      });
+    }
+
+    function recalculateMergedAudioOffsets() {
+      let cursor = 0;
+      mergedArchiveAudios.forEach(track => {
+        track.offsetSec = cursor;
+        cursor += Number(track.durationSec) || 0;
+      });
     }
 
     function updateMergedAudioSelectUI() {
