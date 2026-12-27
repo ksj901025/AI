@@ -24,9 +24,370 @@
         }
       }
     };
+
+    // =========================================================================
+    // 11. 오류 로그, 모델 진단, 단축키 안내판, 선택 항목 내보내기
+    // =========================================================================
+    const ERROR_LOG_STORAGE_KEY = 'suncheon_council_error_logs_v1';
+    const MAX_ERROR_LOGS = 100;
+
+    function loadErrorLogs() {
+      try {
+        const raw = localStorage.getItem(ERROR_LOG_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveErrorLogs(logs) {
+      try {
+        localStorage.setItem(ERROR_LOG_STORAGE_KEY, JSON.stringify(logs.slice(0, MAX_ERROR_LOGS)));
+      } catch (_) {}
+    }
+
+    function updateErrorLogBadge() {
+      const badge = document.getElementById('errorLogCountBadge');
+      if (!badge) return;
+      const count = loadErrorLogs().length;
+      badge.textContent = String(count);
+      badge.classList.toggle('hidden', count === 0);
+    }
+
+    function logError(source, error, level = 'ERROR') {
+      const message = error instanceof Error
+        ? error.message
+        : (typeof error === 'string' ? error : JSON.stringify(error || '알 수 없는 오류'));
+      const stack = error instanceof Error ? String(error.stack || '').slice(0, 1200) : '';
+      const logs = loadErrorLogs();
+      logs.unshift({
+        id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        time: new Date().toISOString(),
+        level,
+        source: String(source || '일반'),
+        message: String(message || '').slice(0, 800),
+        stack
+      });
+      saveErrorLogs(logs);
+      updateErrorLogBadge();
+    }
+
+    function openErrorLogModal() {
+      renderErrorLogModal();
+      document.getElementById('errorLogModal')?.classList.remove('hidden');
+    }
+
+    function closeErrorLogModal() {
+      document.getElementById('errorLogModal')?.classList.add('hidden');
+    }
+
+    function renderErrorLogModal() {
+      const container = document.getElementById('errorLogListContainer');
+      const summaryEl = document.getElementById('errorLogSummaryText');
+      const filter = document.getElementById('errorLogLevelFilter')?.value || 'all';
+      if (!container) return;
+
+      const allLogs = loadErrorLogs();
+      const filtered = filter === 'all' ? allLogs : allLogs.filter(l => l.level === filter);
+      if (summaryEl) summaryEl.textContent = `총 ${filtered.length}건 (전체 ${allLogs.length}건)`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = '<p class="text-center text-xs text-slate-400 py-10">기록된 로그가 없습니다.</p>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(log => {
+        const t = new Date(log.time);
+        const timeStr = `${String(t.getHours()).padStart(2, '0')}시 ${String(t.getMinutes()).padStart(2, '0')}분 ${String(t.getSeconds()).padStart(2, '0')}초`;
+        const isDiag = log.level === 'DIAG';
+        const badgeCls = isDiag
+          ? 'bg-indigo-600 text-white border-indigo-600'
+          : log.level === 'WARN'
+            ? 'bg-amber-100 text-amber-800 border-amber-200'
+            : 'bg-rose-100 text-rose-700 border-rose-200';
+        const cardCls = isDiag
+          ? 'border-indigo-200 bg-indigo-50/40'
+          : 'border-slate-200 bg-white';
+        const detailText = log.stack || log.detail || '';
+
+        return `
+          <div class="p-3.5 rounded-xl border ${cardCls} space-y-1.5 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${badgeCls}">${escapeHtml(log.level)}</span>
+              <span class="font-mono text-[11px] text-slate-500">${escapeHtml(timeStr)}</span>
+              <span class="font-extrabold text-navy-900">${escapeHtml(log.source)}</span>
+            </div>
+            ${log.message ? `<div class="pl-2.5 border-l-2 ${isDiag ? 'border-indigo-300' : 'border-slate-300'} font-mono text-[11px] text-slate-700 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(log.message)}</div>` : ''}
+            ${detailText ? `<pre class="text-[10px] text-slate-500 bg-white/80 border border-slate-200 rounded-lg p-2 overflow-x-auto whitespace-pre-wrap">${escapeHtml(detailText)}</pre>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function formatErrorLogsAsText(logs) {
+      return logs.map(l => {
+        const dt = new Date(l.time).toLocaleString('ko-KR');
+        return `[${dt}] [${l.level}] (${l.source}) ${l.message}${l.stack ? `\n${l.stack}` : ''}`;
+      }).join('\n\n');
+    }
+
+    async function copyErrorLogs() {
+      const logs = loadErrorLogs();
+      if (logs.length === 0) {
+        showToast('복사할 오류 로그가 없습니다.', 'info');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(formatErrorLogsAsText(logs));
+        showToast(`오류 로그 ${logs.length}건을 클립보드에 복사했습니다.`, 'success');
+      } catch (_) {
+        showToast('클립보드 복사에 실패했습니다.', 'error');
+      }
+    }
+
+    function downloadErrorLogs() {
+      const logs = loadErrorLogs();
+      if (logs.length === 0) {
+        showToast('저장할 오류 로그가 없습니다.', 'info');
+        return;
+      }
+      const blob = new Blob([formatErrorLogsAsText(logs)], { type: 'text/plain;charset=utf-8' });
+      triggerBlobDownload(blob, `순천시의회_오류로그_${new Date().toISOString().slice(0, 10)}.txt`);
+      showToast('오류 로그(.txt) 파일이 저장되었습니다.', 'success');
+    }
+
+    function clearErrorLogs() {
+      localStorage.removeItem(ERROR_LOG_STORAGE_KEY);
+      updateErrorLogBadge();
+      renderErrorLogModal();
+      showToast('오류 로그를 비웠습니다.', 'info');
+    }
+
+    async function pingGeminiModel(model, apiKey, timeoutMs = 20000) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`;
+      const start = performance.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+            generationConfig: { maxOutputTokens: 4, temperature: 0 }
+          })
+        });
+        const latency = Math.round(performance.now() - start);
+        if (!res.ok) {
+          let detail = '';
+          try {
+            const errJson = await res.json();
+            detail = errJson?.error?.message || '';
+          } catch (_) {}
+          const statusHint = res.status === 404
+            ? '모델 미지원/ID 오류'
+            : res.status === 429
+              ? '할당량 초과/속도 제한'
+              : (res.status === 401 || res.status === 403)
+                ? 'API 키 오류/권한 없음'
+                : `HTTP ${res.status}`;
+          return { model, ok: false, isTimeout: false, status: res.status, latency, message: `${statusHint}${detail ? ` · ${detail}` : ''}` };
+        }
+        const json = await res.json();
+        if (json?.usageMetadata) recordApiUsage(model, json.usageMetadata);
+        return { model, ok: true, isTimeout: false, status: res.status, latency, message: '정상 호출 가능' };
+      } catch (err) {
+        const latency = Math.round(performance.now() - start);
+        const isTimeout = err?.name === 'AbortError';
+        return {
+          model,
+          ok: false,
+          isTimeout,
+          status: 0,
+          latency,
+          message: isTimeout ? (err?.message || 'signal is aborted without reason') : `네트워크/연결 실패 · ${err?.message || '알 수 없는 오류'}`
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function runModelDiagnostics(checkAll = true) {
+      const apiKey = getStoredApiKey();
+      if (!apiKey) {
+        showToast('진단할 Gemini API 키가 설정되어 있지 않습니다. 먼저 API 설정에서 키를 저장해 주세요.', 'error');
+        return;
+      }
+
+      const settingLabel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      const roleLabelMap = {
+        'gemini-3.8-flash': '기본 (default)',
+        'gemini-helium': '범용 (general)',
+        'gemini-3.5-flash-lite': '실시간 (realtime)',
+        'gemini-4-hydrogen': '정밀 (precision)'
+      };
+
+      const targets = [...SITUATION_MODELS];
+
+      logError(
+        `AI 모델 적용 진단 시작 (설정: ${settingLabel})`,
+        '저장된 API 키 사용',
+        'DIAG'
+      );
+      if (document.getElementById('errorLogModal') && !document.getElementById('errorLogModal').classList.contains('hidden')) {
+        renderErrorLogModal();
+      }
+
+      const results = [];
+      const summaryLines = [];
+
+      for (const m of targets) {
+        const r = await pingGeminiModel(m, apiKey, 20000);
+        results.push(r);
+        const roleLabel = roleLabelMap[m] || m;
+        const tag = r.ok ? '[OK]' : (r.isTimeout ? '[시간초과]' : '[오류]');
+        const speedText = r.isTimeout ? '20s 초과' : `${r.latency}ms`;
+        const lineTitle = `${tag} ${roleLabel} → ${m} (${speedText})`;
+        summaryLines.push(lineTitle);
+
+        logError(lineTitle, r.message, 'DIAG');
+        if (document.getElementById('errorLogModal') && !document.getElementById('errorLogModal').classList.contains('hidden')) {
+          renderErrorLogModal();
+        }
+      }
+
+      const okCount = results.filter(r => r.ok).length;
+      logError(
+        `AI 모델 적용 진단 완료 (정상 ${okCount}/${results.length}개)`,
+        summaryLines.join('\n'),
+        'DIAG'
+      );
+      if (document.getElementById('errorLogModal') && !document.getElementById('errorLogModal').classList.contains('hidden')) {
+        renderErrorLogModal();
+      }
+
+      showToast(
+        okCount === results.length
+          ? `모델 진단 완료: ${okCount}개 모델 모두 정상 작동`
+          : `모델 진단 완료: 정상 ${okCount}/${results.length}개 (오류 로그에서 상세 확인)`,
+        okCount === results.length ? 'success' : 'error'
+      );
+    }
+
+    function openShortcutModal() {
+      document.getElementById('shortcutModal')?.classList.remove('hidden');
+    }
+
+    function closeShortcutModal() {
+      document.getElementById('shortcutModal')?.classList.add('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const shortcutModal = document.getElementById('shortcutModal');
+      if (shortcutModal && !shortcutModal.classList.contains('hidden')) {
+        closeShortcutModal();
+        return;
+      }
+      const archiveModal = document.getElementById('archiveModal');
+      if (archiveModal && !archiveModal.classList.contains('hidden')) {
+        closeArchiveModal();
+      }
+    });
+
+    function getSelectedExportSections() {
+      return Array.from(document.querySelectorAll('.export-section-cb:checked'))
+        .map(cb => cb.value)
+        .filter(v => ['transcript', 'qa', 'requests'].includes(v));
+    }
+
+    function setExportSectionChecks(checked) {
+      document.querySelectorAll('.export-section-cb').forEach(cb => {
+        cb.checked = Boolean(checked);
+      });
+    }
+
+    function getSelectedExportFilenamePrefix(sections, isFiltered = false) {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const labelMap = { transcript: '회의록', qa: 'Q&A', requests: '요구자료' };
+      const names = sections.map(s => labelMap[s]).filter(Boolean).join('_');
+      const suffix = isFiltered ? '_필터결과' : '';
+      return `순천시의회_${names || '선택항목'}_${dateStr}${suffix}`;
+    }
+
+    function buildMultiSectionReportHtml(sections, ds) {
+      const { isFiltered, filterLabel } = ds;
+      const labelMap = { transcript: '전체 회의록', qa: '질의 및 답변', requests: '요구자료' };
+      const titleText = sections.map(s => labelMap[s]).join(' · ');
+      let body = `
+        <div style="border-bottom:3px solid #132944;padding-bottom:10px;margin-bottom:18px;">
+          <h1 style="font-size:20px;font-weight:bold;color:#132944;margin:0 0 4px 0;">순천시의회 선택 내보내기 (${escapeHtml(titleText)})</h1>
+          <p style="font-size:11px;color:#64748b;margin:0;">출력일시: ${new Date().toLocaleString('ko-KR')}${isFiltered ? ` · 필터 적용: ${escapeHtml(filterLabel)}` : ''}</p>
+        </div>
+      `;
+
+      for (const sec of sections) {
+        const partHtml = buildReportHtml(sec, ds);
+        const bodyStart = partHtml.indexOf('<h2');
+        body += bodyStart >= 0 ? partHtml.slice(bodyStart) : partHtml;
+      }
+      return body;
+    }
+
+    async function exportSelectedSections(format) {
+      if (!state.data) {
+        showToast('내보낼 회의록 데이터가 없습니다.', 'error');
+        return;
+      }
+      const sections = getSelectedExportSections();
+      if (sections.length === 0) {
+        showToast('내보낼 항목(회의록, Q&A, 요구자료)을 1개 이상 선택해 주세요.', 'error');
+        return;
+      }
+      if (sections.length === 1) {
+        if (format === 'xlsx') return exportToExcel(sections[0]);
+        if (format === 'hwpx') return exportToHwpx(sections[0]);
+        if (format === 'pdf') return exportToPDF(sections[0]);
+      }
+      const ds = getExportDataset();
+      const prefix = getSelectedExportFilenamePrefix(sections, ds.isFiltered);
+      if (format === 'xlsx') {
+        await downloadStyledExcel(sections, ds, prefix);
+        showToast(`선택한 ${sections.length}개 항목의 엑셀(.xlsx) 파일이 다운로드되었습니다.`, 'success');
+        return;
+      }
+      const reportHtml = buildMultiSectionReportHtml(sections, ds);
+      if (format === 'hwpx') {
+        const hasSavingFlag = typeof isSaving !== 'undefined';
+        if (hasSavingFlag) isSaving = true;
+        try {
+          const htmlContent = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(prefix)}</title></head><body style="font-family:'Malgun Gothic','맑은 고딕',sans-serif;padding:20px;">${reportHtml}</body></html>`;
+          const blob = new Blob(['\ufeff' + htmlContent], { type: 'application/x-hwpx;charset=utf-8' });
+          triggerBlobDownload(blob, `${prefix}.hwpx`);
+          showToast(`선택한 ${sections.length}개 항목의 한글 초안(.hwpx)이 다운로드되었습니다.`, 'success');
+        } finally {
+          if (hasSavingFlag) isSaving = false;
+        }
+        return;
+      }
+      if (format === 'pdf') {
+        const win = window.open('', '_blank');
+        if (!win) {
+          showToast('팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.', 'error');
+          return;
+        }
+        win.document.open();
+        win.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(prefix)}</title><style>@page{size:A4 portrait;margin:10mm 11mm;}body{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}body{margin:0;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;}table{width:100%;border-collapse:collapse;table-layout:fixed;word-break:break-word;}thead{display:table-header-group;}tr{page-break-inside:avoid;break-inside:avoid;}h2,h3{page-break-after:avoid;break-after:avoid;}.print-toolbar{position:sticky;top:0;background:#132944;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}.print-toolbar button{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:bold;cursor:pointer;}@media print{.print-toolbar{display:none!important;}}</style></head><body><div class="print-toolbar"><span>선택 항목 PDF 인쇄 미리보기</span><button onclick="window.print()">인쇄 / PDF 저장</button></div><div style="padding:0 8px 20px;">${reportHtml}</div><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));<\/script></body></html>`);
+        win.document.close();
+        showToast('선택 항목 PDF 미리보기 창이 열렸습니다.', 'success');
+      }
+    }
   </script>
-  <!-- SheetJS (Excel 내보내기) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- ExcelJS (스타일·줄바꿈·테두리·배경색 지원 엑셀 내보내기) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     @keyframes pulse-ring {
       0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
@@ -45,13 +406,21 @@
     html.dark .bg-slate-50, html.dark .bg-slate-50\/80 { background-color: #0f172a !important; }
     html.dark .bg-slate-100 { background-color: #1e293b !important; }
     html.dark .bg-slate-200 { background-color: #334155 !important; }
-    html.dark .bg-blue-50, html.dark .bg-blue-50\/70 { background-color: #172554 !important; }
+    html.dark .bg-blue-50, html.dark .bg-blue-50\/40, html.dark .bg-blue-50\/60, html.dark .bg-blue-50\/70 { background-color: #172554 !important; }
     html.dark .bg-amber-50, html.dark .bg-amber-50\/70 { background-color: #451a03 !important; }
-    html.dark .border-slate-200, html.dark .border-slate-300, html.dark .border-blue-100, html.dark .border-emerald-100, html.dark .border-amber-200, html.dark .border-blue-200\/80, html.dark .border-blue-200\/60 { border-color: #334155 !important; }
+    html.dark .bg-emerald-50, html.dark .bg-emerald-50\/40 { background-color: #064e3b !important; }
+    html.dark .bg-rose-50 { background-color: #4c0519 !important; }
+    html.dark .bg-indigo-50, html.dark .bg-indigo-50\/40, html.dark .bg-indigo-50\/70 { background-color: #312e81 !important; }
+    html.dark .border-slate-200, html.dark .border-slate-300, html.dark .border-blue-100, html.dark .border-emerald-100, html.dark .border-amber-200, html.dark .border-amber-300, html.dark .border-blue-200\/80, html.dark .border-blue-200\/60 { border-color: #334155 !important; }
     html.dark .text-slate-800, html.dark .text-slate-700 { color: #f1f5f9 !important; }
     html.dark .text-slate-600, html.dark .text-slate-500 { color: #cbd5e1 !important; }
     html.dark .text-slate-400 { color: #94a3b8 !important; }
     html.dark .text-navy-900 { color: #93c5fd !important; }
+    html.dark .text-amber-600, html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900 { color: #fde68a !important; }
+    html.dark .text-blue-600, html.dark .text-blue-700 { color: #93c5fd !important; }
+    html.dark .text-emerald-600, html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 { color: #6ee7b7 !important; }
+    html.dark .text-rose-600, html.dark .text-rose-700 { color: #fda4af !important; }
+    html.dark .text-indigo-600, html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-indigo-900, html.dark .text-indigo-700\/80 { color: #c7d2fe !important; }
     html.dark input, html.dark select, html.dark textarea {
       background-color: #0f172a !important;
       color: #f1f5f9 !important;
@@ -132,9 +501,17 @@
           의원·부서 관리
         </button>
 
-        <button onclick="openReplaceModal()" title="발언자·부서명 일괄 치환"
+        <button onclick="openReplaceModal()" title="발언자·부서명 일괄 변경"
           class="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 border border-teal-400/30 text-white text-xs font-semibold flex items-center gap-1.5 transition">
-          일괄 치환
+          일괄 변경
+        </button>
+
+        <button type="button" onclick="openShortcutModal()" title="키보드 단축키 안내판"
+          class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 7.5h16.5m-16.5 4.5h16.5m-16.5 4.5H12M6.75 4.5v15" />
+          </svg>
+          단축키
         </button>
 
         <button onclick="openUsageModal()" class="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 border border-indigo-400/30 text-white text-xs font-semibold flex items-center gap-1.5 transition">
@@ -143,6 +520,15 @@
           </svg>
           API 사용량
           <span id="usageReqBadge" class="ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-white/20 font-extrabold">0</span>
+        </button>
+
+        <button onclick="openErrorLogModal()" title="오류 로그 보기 및 다운로드"
+          class="px-3 py-2 rounded-xl bg-rose-800 hover:bg-rose-700 border border-rose-400/30 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-rose-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          </svg>
+          오류 로그
+          <span id="errorLogCountBadge" class="hidden ml-0.5 px-1.5 py-0.5 text-[10px] rounded-full bg-white/25 font-extrabold">0</span>
         </button>
 
         <button onclick="openApiKeyModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-500/40 text-white text-xs font-semibold flex items-center gap-1.5 transition">
@@ -236,32 +622,13 @@
           <label for="quickModelSelect" class="block text-[11px] font-semibold text-slate-600 mb-1">AI 분석 모델</label>
           <select id="quickModelSelect" onchange="handleQuickModelChange(this.value)"
             class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium">
-            <option value="auto">자동 모드 (권장 · gemini-4-hydrogen)</option>
             <optgroup label="상황별 추천 모델">
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (균형·기본 권장)</option>
-              <option value="gemini-helium">gemini-helium (범용 멀티모달·구조화 추출)</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash (비용·토큰 절감 우선)</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (실시간 분석·대량 처리)</option>
-            </optgroup>
-            <optgroup label="기타 지원 모델">
-              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
-              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-              <option value="gemini-3-flash-preview">gemini-3-flash-preview (고속·멀티모달)</option>
-              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (기본)</option>
+              <option value="gemini-helium">gemini-helium (범용)</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (실시간)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (정밀)</option>
             </optgroup>
             <option value="custom">직접 입력 (커스텀 모델 ID)</option>
-          </select>
-        </div>
-
-        <div>
-          <label for="promptPresetSelect" class="block text-[11px] font-semibold text-slate-600 mb-1">회의 성격 프리셋</label>
-          <select id="promptPresetSelect" onchange="handlePresetChange(this.value)"
-            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 font-medium">
-            <option value="auto" selected>자동 감지 (AI가 회의 성격 판별)</option>
-            <option value="work_report">업무보고 (주요 현안·추진실적·향후 계획 중심)</option>
-            <option value="audit">행정사무감사 (지적·요구자료 엄격 추출)</option>
-            <option value="budget">예산결산심사 (사업비·삭감·증액·집행률 중심)</option>
-            <option value="general">일반안건 (조례안·동의안·안건별 찬반·수정동의)</option>
           </select>
         </div>
 
@@ -400,51 +767,45 @@
             <span class="text-[11px] font-semibold text-slate-700">현재 필터·검색 결과만 내보내기</span>
             <input id="exportFilteredOnlyToggle" type="checkbox" class="w-3.5 h-3.5 accent-blue-600 rounded" />
           </label>
-          <label class="flex items-center justify-between cursor-pointer bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-            <span class="text-[11px] font-semibold text-slate-700">엑셀 내보내기 시 부서별 시트 분리</span>
-            <input id="exportSplitDeptSheetsToggle" type="checkbox" class="w-3.5 h-3.5 accent-emerald-600 rounded" />
-          </label>
 
-          <div class="grid grid-cols-3 gap-1.5">
-            <button onclick="exportToExcel('all')" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
-              엑셀 통합
-            </button>
-            <button onclick="exportToHwpx('all')" title="내부 초안용 한글 호환 HTML 문서(.hwpx)로 내보냅니다." class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center justify-center transition shadow-sm whitespace-nowrap">
-              한글 통합
-            </button>
-            <button onclick="exportToPDF('all')" class="py-2.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center transition shadow-sm whitespace-nowrap">
-              PDF 통합
-            </button>
-          </div>
+
+          <!-- 항목 선택 내보내기 -->
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2">
-            <p class="text-[11px] font-bold text-slate-600">항목별 개별 다운로드</p>
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-700">내보낼 항목 선택</span>
+              <div class="flex items-center gap-1.5 text-[10px]">
+                <button type="button" onclick="setExportSectionChecks(true)" class="text-blue-600 hover:underline font-semibold">전체</button>
+                <span class="text-slate-300">|</span>
+                <button type="button" onclick="setExportSectionChecks(false)" class="text-slate-500 hover:underline font-semibold">해제</button>
+              </div>
+            </div>
             <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-              <button onclick="exportToExcel('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
-                회의록 .xlsx
+              <label class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white border border-slate-200 cursor-pointer font-semibold text-slate-700">
+                <input type="checkbox" id="exportSecTranscript" value="transcript" checked class="export-section-cb w-3.5 h-3.5 accent-blue-600 rounded" />
+                <span>회의록</span>
+              </label>
+              <label class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white border border-slate-200 cursor-pointer font-semibold text-slate-700">
+                <input type="checkbox" id="exportSecQA" value="qa" checked class="export-section-cb w-3.5 h-3.5 accent-blue-600 rounded" />
+                <span>Q&A</span>
+              </label>
+              <label class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white border border-slate-200 cursor-pointer font-semibold text-slate-700">
+                <input type="checkbox" id="exportSecRequests" value="requests" checked class="export-section-cb w-3.5 h-3.5 accent-blue-600 rounded" />
+                <span>요구자료</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="exportSelectedSections('xlsx')"
+                class="py-1.5 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-[11px] transition whitespace-nowrap">
+                선택 .xlsx
               </button>
-              <button onclick="exportToExcel('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
-                Q&A .xlsx
+              <button type="button" onclick="exportSelectedSections('hwpx')"
+                title="선택한 항목을 묶어 한글 호환 초안 문서(.hwpx)로 내보냅니다."
+                class="py-1.5 px-2 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold text-[11px] transition whitespace-nowrap">
+                선택 .hwpx
               </button>
-              <button onclick="exportToExcel('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold transition whitespace-nowrap">
-                요구자료 .xlsx
-              </button>
-              <button onclick="exportToHwpx('transcript')" title="한글 HTML 호환 초안 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
-                회의록 .hwpx
-              </button>
-              <button onclick="exportToHwpx('qa')" title="한글 HTML 호환 초안 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
-                Q&A .hwpx
-              </button>
-              <button onclick="exportToHwpx('requests')" title="한글 HTML 호환 초안 문서" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-blue-700 font-semibold transition whitespace-nowrap">
-                요구자료 .hwpx
-              </button>
-              <button onclick="exportToPDF('transcript')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
-                회의록 .pdf
-              </button>
-              <button onclick="exportToPDF('qa')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
-                Q&A .pdf
-              </button>
-              <button onclick="exportToPDF('requests')" class="py-1.5 px-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 font-semibold transition whitespace-nowrap">
-                요구자료 .pdf
+              <button type="button" onclick="exportSelectedSections('pdf')"
+                class="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] transition whitespace-nowrap">
+                선택 .pdf
               </button>
             </div>
           </div>
@@ -500,7 +861,7 @@
       <div id="summaryPanel" class="hidden border-b border-slate-200 bg-blue-50/40 px-4 py-2.5">
         <div class="flex items-center justify-between gap-2">
           <button type="button" onclick="toggleSummaryPanel()" class="flex items-center gap-1.5 text-xs font-extrabold text-navy-900 hover:text-blue-700 transition">
-            <span id="summaryToggleIcon">▼</span>
+            <span id="summaryToggleIcon">▶</span>
             <span>회의 핵심 요약 (직접 편집 가능)</span>
           </button>
           <div class="flex items-center gap-1.5">
@@ -509,20 +870,57 @@
             </button>
           </div>
         </div>
-        <div id="summaryBodyWrap" class="mt-2">
-          <textarea id="summaryEditor" rows="3" placeholder="회의 전체 핵심 요약을 입력하거나 수정할 수 있습니다."
+        <div id="summaryBodyWrap" class="mt-2 hidden">
+          <textarea id="summaryEditor" rows="15" placeholder="회의 전체 핵심 요약을 입력하거나 수정할 수 있습니다."
             onblur="updateSummaryText(this.value)"
-            class="w-full text-xs text-slate-700 px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed resize-y"></textarea>
+            class="w-full min-h-[350px] text-xs text-slate-700 px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed resize-y"></textarea>
         </div>
       </div>
 
       <!-- 타임스탬프 연동 오디오 플레이어 바 -->
-      <div id="timestampAudioBar" class="hidden border-b border-slate-200 bg-indigo-50/70 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0 flex-1">
-          <span id="timestampAudioLabel" class="text-[11px] font-bold text-indigo-900 shrink-0">재생 중</span>
-          <audio id="timestampAudioPlayer" controls class="h-8 flex-1 min-w-[180px] rounded-lg"></audio>
+      <div id="timestampAudioBar" class="hidden border-b border-slate-200 bg-indigo-50/70 px-4 py-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
+            <span id="timestampAudioLabel" class="text-[11px] font-bold text-indigo-900 shrink-0">재생 중</span>
+            <select id="mergedAudioSelect" onchange="switchMergedAudioTrack(this.value)"
+              class="hidden text-[11px] px-2 py-1 rounded-lg border border-indigo-200 bg-white text-indigo-900 font-bold max-w-[180px] truncate shrink-0"
+              title="병합된 오디오 트랙 선택"></select>
+            <audio id="timestampAudioPlayer" controls class="h-8 flex-1 min-w-[180px] rounded-lg"></audio>
+          </div>
+          <button type="button" onclick="closeTimestampAudioBar()" class="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 shrink-0">닫기</button>
         </div>
-        <button type="button" onclick="closeTimestampAudioBar()" class="text-xs font-bold text-slate-500 hover:text-slate-800 px-2">닫기</button>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="inline-flex items-center gap-1 font-bold text-indigo-900">
+              배속
+              <select id="audioSpeedSelect" onchange="setAudioPlaybackRate(this.value)"
+                class="px-2 py-0.5 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="1.75">1.75x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </label>
+            <span class="text-slate-300">|</span>
+            <button type="button" onclick="setLoopPointA()" class="px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold transition">
+              시작(A) <span id="loopPointAText" class="font-mono text-indigo-600">-</span>
+            </button>
+            <button type="button" onclick="setLoopPointB()" class="px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold transition">
+              끝(B) <span id="loopPointBText" class="font-mono text-indigo-600">-</span>
+            </button>
+            <button type="button" id="loopToggleBtn" onclick="toggleAudioLoop()" class="px-2 py-0.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition">
+              반복 꺼짐
+            </button>
+            <button type="button" onclick="clearAudioLoop()" class="px-2 py-0.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-slate-500 hover:text-rose-600 font-semibold transition">
+              초기화
+            </button>
+          </div>
+          <span class="text-[10px] text-indigo-700/80 font-medium">
+            단축키: <b>Space</b> 재생/일시정지 · <b>←/→</b> 5초 이동 · <b>[ / ]</b> 배속 · <b>A/B/L</b> 구간반복
+          </span>
+        </div>
       </div>
 
       <!-- 콘텐츠 영역 -->
@@ -601,30 +999,6 @@
           <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2 leading-relaxed">
             <b>보안 안내:</b> 일반 저장 시 API 키는 브라우저 <code>localStorage</code>에 저장됩니다. 공용 PC에서는 위 옵션을 켜거나 사용 후 <b>키 삭제</b> 버튼을 눌러 주세요.
           </p>
-        </div>
-        <div>
-          <label for="geminiModelSelect" class="block text-xs font-bold text-slate-700 mb-1">AI 분석 모델 선택</label>
-          <select id="geminiModelSelect" onchange="handleModalModelSelectChange(this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-            <option value="auto">자동 모드 (권장 · gemini-4-hydrogen)</option>
-            <optgroup label="상황별 추천 모델">
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen (균형·기본 권장)</option>
-              <option value="gemini-helium">gemini-helium (범용 멀티모달·구조화 추출)</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash (비용·토큰 절감 우선)</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (실시간 분석·대량 처리)</option>
-            </optgroup>
-            <optgroup label="기타 지원 모델">
-              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
-              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-              <option value="gemini-3-flash-preview">gemini-3-flash-preview (고속·멀티모달)</option>
-              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-            </optgroup>
-            <option value="custom">직접 입력 (커스텀 모델 ID)</option>
-          </select>
-          <div id="customModelInputWrap" class="hidden mt-2">
-            <label for="customModelInput" class="block text-[11px] font-semibold text-slate-600 mb-1">커스텀 모델 ID 직접 입력</label>
-            <input id="customModelInput" type="text" placeholder="예: gemini-4-hydrogen"
-              class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
-          </div>
         </div>
       </div>
       <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
@@ -776,23 +1150,24 @@
   <!-- 의원·부서 자동완성 데이터리스트 -->
   <datalist id="rosterDatalist"></datalist>
 
-  <!-- 발언자/부서명 일괄 치환 모달 -->
+  <!-- 발언자/부서명 일괄 변경 모달 -->
   <div id="replaceModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
       <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
         <div>
-          <h2 class="text-sm font-extrabold">발언자·부서명 일괄 치환</h2>
+          <h2 class="text-sm font-extrabold">발언자·부서명 일괄 변경</h2>
           <p class="text-[11px] text-teal-200 mt-0.5">현재 회의록 전체(발언·Q&A·요구자료)에서 한 번에 바꿉니다.</p>
         </div>
         <button type="button" onclick="closeReplaceModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
       </div>
       <div class="p-5 space-y-3">
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">대상 범위</label>
-          <select id="replaceScopeSelect" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white">
-            <option value="all">전체 (발언자 + 부서명)</option>
-            <option value="department">부서명만</option>
-            <option value="speaker">발언자/의원명만</option>
+          <label for="replaceScopeSelect" class="block text-xs font-bold text-slate-700 mb-1">변경 범위</label>
+          <select id="replaceScopeSelect" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="all">전체 (회의록 + Q&amp;A + 요구자료 모두)</option>
+            <option value="transcript">전체 회의록</option>
+            <option value="qa">질의 및 답변 (Q&amp;A)</option>
+            <option value="requests">요구자료 목록</option>
           </select>
         </div>
         <div>
@@ -809,6 +1184,128 @@
       <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
         <button type="button" onclick="closeReplaceModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold">취소</button>
         <button type="button" onclick="confirmBatchReplace()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">일괄 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 오류 및 AI 모델 진단 로그 모달 -->
+  <div id="errorLogModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-extrabold">오류 및 AI 모델 진단 로그</h2>
+          <p class="text-[11px] text-blue-200 mt-0.5">실시간 모델 배분 결과, 응답 속도(ms), 폴백 내역 및 오류 상세를 확인할 수 있습니다.</p>
+        </div>
+        <button type="button" onclick="closeErrorLogModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-semibold text-slate-600">필터:</span>
+          <select id="errorLogLevelFilter" onchange="renderErrorLogModal()"
+            class="text-xs px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white">
+            <option value="all">전체 로그</option>
+            <option value="DIAG">모델 진단(DIAG)만</option>
+            <option value="ERROR">오류(ERROR)만</option>
+            <option value="WARN">경고(WARN)만</option>
+          </select>
+          <span id="errorLogSummaryText" class="text-[11px] text-slate-500 font-semibold ml-1">총 0건</span>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="runModelDiagnostics(true)"
+            class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition">
+            AI 모델 적용 진단
+          </button>
+          <button type="button" onclick="copyErrorLogs()"
+            class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition">
+            로그 복사
+          </button>
+          <button type="button" onclick="clearErrorLogs()"
+            class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-bold transition">
+            지우기
+          </button>
+        </div>
+      </div>
+      <div id="errorLogListContainer" class="p-4 overflow-y-auto space-y-2.5 flex-1 bg-slate-50/60"></div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button type="button" onclick="downloadErrorLogs()"
+          class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold">
+          로그 저장 (.txt)
+        </button>
+        <button type="button" onclick="closeErrorLogModal()"
+          class="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">
+          닫기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 단축키 안내판 모달 -->
+  <div id="shortcutModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+    onclick="if(event.target===this)closeShortcutModal()">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-extrabold">키보드 단축키 안내판</h2>
+          <p class="text-[11px] text-blue-200 mt-0.5">입력창(input·textarea·select)에 커서가 있을 때는 전역 단축키가 동작하지 않습니다.</p>
+        </div>
+        <button type="button" onclick="closeShortcutModal()" class="text-slate-300 hover:text-white text-lg font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <div class="space-y-1.5">
+          <h3 class="font-extrabold text-navy-900">편집 · 저장 · 검색</h3>
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">실행 취소</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Ctrl / Cmd + Z</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">다시 실행</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Ctrl / Cmd + Shift + Z · Ctrl + Y</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">현재 회의록 아카이브 저장</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Ctrl / Cmd + S</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">키워드 검색창 이동</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Ctrl / Cmd + K</kbd>
+            </div>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <h3 class="font-extrabold text-navy-900">탭 전환</h3>
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">전체 회의록 / 질의·답변 / 요구자료 탭</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Alt + 1 / 2 / 3</kbd>
+            </div>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <h3 class="font-extrabold text-navy-900">구간 재생 플레이어 (바가 열려 있을 때)</h3>
+          <div class="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">재생 / 일시정지</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">Space</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">5초 뒤로 / 앞으로 이동</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">← / →</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">재생 배속 감소 / 증가</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">[ / ]</kbd>
+            </div>
+            <div class="flex items-center justify-between px-3.5 py-2">
+              <span class="text-slate-700">구간 반복 시작(A) / 끝(B) / 켜기·끄기</span>
+              <kbd class="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px] font-bold">A / B / L</kbd>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <span class="text-[11px] text-slate-500">안내판 닫기: <kbd class="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[10px]">Esc</kbd></span>
+        <button type="button" onclick="closeShortcutModal()" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">닫기</button>
       </div>
     </div>
   </div>
@@ -889,6 +1386,7 @@
     const state = {
       councilors: [...DEFAULT_COUNCILORS],
       departments: [...DEFAULT_DEPARTMENTS],
+      collapsedDepts: { transcript: [], qa: [], requests: [] },
       activeTab: 'transcript',
       transcriptViewMode: 'byDept', // 'byDept' (부서별 보기, 기본) | 'chronological' (시간순 전체 보기)
       qaViewMode: 'dept_councilor', // 'dept_councilor' (부서별 -> 의원별, 기본) | 'department' (부서별) | 'councilor' (의원별)
@@ -897,7 +1395,6 @@
       requestsSortByDeadline: false,
       bookmarksOnly: false,
       bookmarks: [],
-      preset: 'auto',
       data: null,
       archives: [],
       isDirty: false
@@ -1080,9 +1577,11 @@
     // 전역 오류 핸들러: 진행 중인 분석/저장 상태를 강제 초기화하지 않고 로그만 기록
     window.addEventListener('error', (e) => {
       console.error('전역 오류:', e.error || e.message);
+      if (typeof logError === 'function') logError('전역 오류', e.error || e.message, 'ERROR');
     });
     window.addEventListener('unhandledrejection', (e) => {
       console.error('처리되지 않은 비동기 오류:', e.reason);
+      if (typeof logError === 'function') logError('비동기 오류', e.reason, 'ERROR');
     });
 
     // =========================================================================
@@ -1099,12 +1598,12 @@
         if (deptSelect) deptSelect.value = '';
         await loadArchivesFromDB();
         await checkDraftRecovery();
-        const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
-        const presetSel = document.getElementById('promptPresetSelect');
-        if (presetSel) presetSel.value = state.preset || 'auto';
-        syncModelSelect(savedModel);
+        const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+        syncModelSelect(savedModel === 'auto' ? 'gemini-3.8-flash' : savedModel);
+        if (savedModel === 'auto') localStorage.setItem(MODEL_STORAGE_KEY, 'gemini-3.8-flash');
         updateArchiveBadge();
         updateUsageBadge();
+        updateErrorLogBadge();
         updatePendingChunkBadge();
         updateStats();
       } catch (err) {
@@ -1233,6 +1732,129 @@
     // =========================================================================
     // 3. 의원·부서 명단 관리
     // =========================================================================
+
+    // 부서별 접기/펼치기 & 드래그 순서 변경 헬퍼
+    function isDeptCollapsed(tab, deptName) {
+      const list = state.collapsedDepts?.[tab];
+      return Array.isArray(list) && list.includes(String(deptName || '').trim());
+    }
+
+    function toggleDeptCollapse(tab, deptName) {
+      const key = String(deptName || '').trim();
+      if (!key) return;
+      if (!state.collapsedDepts) state.collapsedDepts = { transcript: [], qa: [], requests: [] };
+      if (!Array.isArray(state.collapsedDepts[tab])) state.collapsedDepts[tab] = [];
+      const arr = state.collapsedDepts[tab];
+      const idx = arr.indexOf(key);
+      if (idx >= 0) arr.splice(idx, 1);
+      else arr.push(key);
+      renderActiveTab();
+    }
+
+    function setAllDeptsCollapsed(tab, collapse) {
+      if (!state.collapsedDepts) state.collapsedDepts = { transcript: [], qa: [], requests: [] };
+      if (collapse) {
+        state.collapsedDepts[tab] = [...currentVisibleDepts];
+      } else {
+        state.collapsedDepts[tab] = [];
+      }
+      renderActiveTab();
+    }
+
+    let draggingDeptName = '';
+
+    function handleDeptDragStart(e, deptName) {
+      draggingDeptName = String(deptName || '').trim();
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggingDeptName);
+      }
+      const card = e.currentTarget?.closest('[data-dept-card]');
+      if (card) card.classList.add('opacity-60', 'ring-2', 'ring-blue-400');
+    }
+
+    function handleDeptDragEnd(e) {
+      draggingDeptName = '';
+      document.querySelectorAll('[data-dept-card]').forEach(el => {
+        el.classList.remove('opacity-60', 'ring-2', 'ring-blue-400', 'ring-emerald-400');
+      });
+    }
+
+    function handleDeptDragOver(e) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const card = e.currentTarget?.closest('[data-dept-card]');
+      if (card && draggingDeptName && card.dataset.deptCard !== draggingDeptName) {
+        card.classList.add('ring-2', 'ring-emerald-400');
+      }
+    }
+
+    function handleDeptDragLeave(e) {
+      const card = e.currentTarget?.closest('[data-dept-card]');
+      if (card) card.classList.remove('ring-2', 'ring-emerald-400');
+    }
+
+    function handleDeptDrop(e, targetDept) {
+      e.preventDefault();
+      const target = String(targetDept || '').trim();
+      const source = draggingDeptName || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+      handleDeptDragEnd(e);
+      if (!source || !target || source === target || source === '부서 미지정' || target === '부서 미지정') return;
+      reorderDepartmentToTarget(source, target);
+    }
+
+    function reorderDepartmentToTarget(sourceDept, targetDept) {
+      const srcName = String(sourceDept || '').trim();
+      const tgtName = String(targetDept || '').trim();
+      if (!srcName || !tgtName || srcName === tgtName) return;
+      if (!Array.isArray(state.departments)) state.departments = [];
+
+      // 현재 화면에 보이는 부서들이 모두 명단에 포함되도록 보장
+      currentVisibleDepts.forEach(d => {
+        const name = String(d || '').trim();
+        if (name && name !== '부서 미지정' && !state.departments.includes(name)) {
+          state.departments.push(name);
+        }
+      });
+      if (!state.departments.includes(srcName)) state.departments.push(srcName);
+      if (!state.departments.includes(tgtName)) state.departments.push(tgtName);
+
+      // 현재 보이는 순서 기준으로 source를 target 위치로 이동
+      const ordered = currentVisibleDepts
+        .map(d => String(d || '').trim())
+        .filter(d => d && d !== '부서 미지정');
+      const sIdx = ordered.indexOf(srcName);
+      const tIdx = ordered.indexOf(tgtName);
+      if (sIdx === -1 || tIdx === -1) return;
+
+      ordered.splice(sIdx, 1);
+      ordered.splice(tIdx, 0, srcName);
+
+      // state.departments 내 해당 부서들의 슬롯만 새 순서로 재배치
+      const visSet = new Set(ordered);
+      let cursor = 0;
+      state.departments = state.departments.map(d => {
+        if (visSet.has(d)) return ordered[cursor++];
+        return d;
+      });
+
+      saveRosterToStorage();
+      renderRosterDatalist();
+      renderActiveTab();
+      showToast(`"${srcName}" 부서 순서가 "${tgtName}" 위치로 변경되었습니다.`, 'info');
+    }
+
+    function moveDepartmentToEdge(deptName, edge) {
+      const target = String(deptName || '').trim();
+      const ordered = currentVisibleDepts
+        .map(d => String(d || '').trim())
+        .filter(d => d && d !== '부서 미지정');
+      if (ordered.length <= 1 || !ordered.includes(target)) return;
+      const edgeDept = edge === 'top' ? ordered[0] : ordered[ordered.length - 1];
+      if (edgeDept === target) return;
+      reorderDepartmentToTarget(target, edgeDept);
+    }
+
     function compareByDeptOrder(deptA, deptB) {
       const a = String(deptA || '부서 미지정').trim();
       const b = String(deptB || '부서 미지정').trim();
@@ -1414,16 +2036,16 @@
       const customSaved = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
       if (value === 'custom' && customSaved) {
         ensureSelectOption(quick, customSaved);
-        ensureSelectOption(modal, customSaved);
+        if (modal) ensureSelectOption(modal, customSaved);
         if (quick) quick.value = customSaved;
         if (modal) modal.value = 'custom';
       } else {
         ensureSelectOption(quick, value);
-        ensureSelectOption(modal, value);
+        if (modal) ensureSelectOption(modal, value);
         if (quick) quick.value = value;
         if (modal) modal.value = value;
       }
-      toggleCustomModelInput(modal?.value === 'custom', customSaved);
+      if (modal) toggleCustomModelInput(modal?.value === 'custom', customSaved);
     }
 
     function toggleCustomModelInput(show, initialValue = '') {
@@ -1440,17 +2062,29 @@
 
     function handleQuickModelChange(value) {
       if (value === 'custom') {
-        openApiKeyModal();
-        const modalSelect = document.getElementById('geminiModelSelect');
-        if (modalSelect) {
-          modalSelect.value = 'custom';
-          handleModalModelSelectChange('custom');
+        const prevCustom = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
+        const input = window.prompt('사용할 커스텀 Gemini 모델 ID를 입력해 주세요. (예: gemini-4-hydrogen)', prevCustom);
+        if (input === null) {
+          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+          syncModelSelect(savedModel);
+          return;
         }
+        const customId = input.trim();
+        if (!customId) {
+          showToast('커스텀 모델 ID를 입력해 주세요.', 'error');
+          const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+          syncModelSelect(savedModel);
+          return;
+        }
+        localStorage.setItem(CUSTOM_MODEL_STORAGE_KEY, customId);
+        localStorage.setItem(MODEL_STORAGE_KEY, customId);
+        syncModelSelect(customId);
+        showToast(`커스텀 AI 분석 모델 적용: ${customId}`, 'success');
         return;
       }
       localStorage.setItem(MODEL_STORAGE_KEY, value);
       syncModelSelect(value);
-      showToast(`AI 분석 모델 변경: ${value === 'auto' ? 'gemini-4-hydrogen (자동)' : value}`, 'info');
+      showToast(`AI 분석 모델 변경: ${value}`, 'info');
     }
 
     function getStoredApiKey() {
@@ -1468,14 +2102,9 @@
         input.type = 'password';
       }
       if (toggleBtn) toggleBtn.textContent = '표시';
-      const savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
-      const customSaved = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
+      let savedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      if (savedModel === 'auto') savedModel = 'gemini-3.8-flash';
       syncModelSelect(savedModel);
-      const modalSelect = document.getElementById('geminiModelSelect');
-      if (modalSelect && savedModel === 'custom') {
-        modalSelect.value = 'custom';
-        toggleCustomModelInput(true, customSaved);
-      }
       document.getElementById('apiKeyModal').classList.remove('hidden');
     }
 
@@ -1494,16 +2123,7 @@
 
     function saveApiKey() {
       const key = document.getElementById('apiKeyInput').value.trim();
-      let model = document.getElementById('geminiModelSelect').value;
-      if (model === 'custom') {
-        const customId = (document.getElementById('customModelInput')?.value || '').trim();
-        if (!customId) {
-          showToast('커스텀 모델 ID를 입력해 주세요.', 'error');
-          return;
-        }
-        localStorage.setItem(CUSTOM_MODEL_STORAGE_KEY, customId);
-        model = customId;
-      }
+      const model = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
       const sessionOnly = Boolean(document.getElementById('apiKeySessionOnlyToggle')?.checked);
       localStorage.setItem(API_KEY_SESSION_MODE_KEY, sessionOnly ? 'true' : 'false');
       if (key) {
@@ -1714,6 +2334,8 @@
 
     function clearLastRecordedAudio() {
       closeTimestampAudioBar();
+      mergedArchiveAudios = [];
+      updateMergedAudioSelectUI();
       setLastRecordedAudio(null, '');
       lastRecordedFilename = '';
     }
@@ -2163,7 +2785,7 @@
         ];
 
         // 재시도는 callGeminiStructured 내부에서만 수행 (중첩 재시도 방지)
-        const parsed = await callGeminiStructured(parts);
+        const parsed = await callGeminiStructured(parts, { isRealtimeChunk: true, audioBytes: blob.size });
         parsed.transcript = parsed.transcript.map(t => ({ ...t, timestamp: shiftTimestamp(t.timestamp, offsetSec) }));
 
         if (!state.data) {
@@ -2267,7 +2889,12 @@
       } catch (e) {
         console.error(e);
         if (!failedChunks.some(fc => fc.chunkNum === chunkNum)) {
-          failedChunks.push({ chunkNum, blob, offsetSec });
+          failedChunks.push({
+            chunkNum,
+            blob,
+            offsetSec,
+            recordedAtSec: sessionStartMs ? Math.max(0, (Date.now() - sessionStartMs) / 1000) : offsetSec
+          });
           updateFailedChunksBanner();
         }
         showToast(`실시간 ${chunkNum}번 구간 분석 실패 (상단 '다시 분석'으로 복구 가능)`, 'error');
@@ -2402,11 +3029,13 @@
             audioPart = { inlineData: { mimeType: currentMime, data: base64Data } };
           }
 
-          showLoading('음성 파일 전사 및 실명 분석 중', 'Gemini AI가 음성을 듣고 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...');
+          const selectedModelNow = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+          const activeModelLabel = selectedModelNow === 'auto' ? 'gemini-3.8-flash' : selectedModelNow;
+          showLoading('음성 파일 전사 및 실명 분석 중', `[${activeModelLabel}] 전체 회의록(전문)·질의·답변·요구자료를 추출하고 있습니다...`);
           return await callGeminiStructured([
             { text: promptText },
             audioPart
-          ]);
+          ], { isRealtimeChunk: false, audioBytes: currentBlob.size });
         };
 
         let parsed;
@@ -2593,10 +3222,20 @@
       return 'audio/webm';
     }
 
-    async function callGeminiStructured(parts) {
+    const SITUATION_MODELS = [
+      'gemini-3.8-flash',
+      'gemini-helium',
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen'
+    ];
+    async function callGeminiStructured(parts, meta = {}) {
       const apiKey = (getStoredApiKey()).trim();
-      const selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'auto';
-      let model = selectedModel === 'auto' ? 'gemini-4-hydrogen' : selectedModel;
+      const selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+      const customSavedModel = localStorage.getItem(CUSTOM_MODEL_STORAGE_KEY) || '';
+      let model = (!selectedModel || selectedModel === 'auto') ? 'gemini-3.8-flash' : selectedModel;
+      if (!SITUATION_MODELS.includes(model) && model !== customSavedModel && selectedModel !== 'custom') {
+        model = 'gemini-3.8-flash';
+      }
 
       const systemInstruction = `당신은 대한민국 순천시의회 전문 속기사 및 회의록 분석 AI입니다.
 아래 등록된 의원 명단과 순천시 집행부 부서 명단을 기준으로 발언자를 정확히 구분하여 JSON으로 응답하세요.
@@ -2613,8 +3252,7 @@ ${state.departments.join(', ')}
 3. inquiries(질의)·answers(답변)·materialRequests(요구자료)에서는 의원 실명과 등록된 부서명으로 표기하세요.
 4. materialRequests(요구자료): 의원이 발언 중에 직접 제출을 요구한 자료(예: "~제출해 달라", "~자료 요구한다", "~달라") 또는 집행부/부서가 자발적으로 제출하겠다고 명시한 자료(예: "~별도로 제출하겠다", "~서면으로 드리겠다", "~제출해 드리겠다")만 엄격하게 추출하세요. 단순 질의·답변, 일반 설명, 검토 의견, 향후 조치 계획, 추정·가정·보완 필요 항목은 절대 포함하지 말고 해당 없으면 빈 배열([])로 두세요.
 5. inquiries(질의)와 answers(답변)는 반드시 같은 개수·같은 순서로 1:1 대응되게 작성하세요. 같은 부서가 여러 번 답변한 경우에도 하나로 묶지 말고 각 질의 주제에 맞는 개별 답변을 따로 작성하세요.
-6. 회의 성격 프리셋(${state.preset || 'auto'}): auto=발언 내용에서 회의 성격을 자동 판별해 맞춤 정리, work_report=업무보고 주요 현안·추진실적·향후 계획 중심, audit=행정사무감사 지적·요구자료 엄격 추출, budget=예산결산심사 사업비·삭감·증액·집행률 중심, general=일반안건(조례안·동의안 등) 안건별 조항·찬반·수정동의 중심을 우선 반영하세요.
-7. 반드시 아래 JSON 스키마만 출력하세요(마크다운 코드블록 금지).
+6. 반드시 아래 JSON 스키마만 출력하세요(마크다운 코드블록 금지).
 
 {
   "summary": "회의 전체 핵심 요약",
@@ -2645,6 +3283,7 @@ ${state.departments.join(', ')}
       let res = null;
       let lastErr = null;
       let usedFallback = false;
+      let fallbackCount = 0;
       let parsed = null;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`;
@@ -2654,29 +3293,30 @@ ${state.departments.join(', ')}
             headers: { 'Content-Type': 'application/json' },
             body: payload
           });
-          if (res.ok) {
-            // 빈 응답·깨진 JSON은 아래 catch에서 같은 횟수 한도로 재시도
-            const json = await res.json();
-            recordApiUsage(model, json?.usageMetadata);
-            const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
-            parsed = safeParseGeminiJson(text);
-            break;
-          }
-          if (res.status === 404 && !usedFallback && model !== 'gemini-3.8-flash') {
+          if (res.status === 404 && !usedFallback && fallbackCount < 1 && model !== 'gemini-3.8-flash') {
             usedFallback = true;
-            attempt--; // 모델 전환은 재시도 횟수에서 제외
+            fallbackCount++;
             model = 'gemini-3.8-flash';
             console.warn('[Gemini] 404 모델 미지원 → gemini-3.8-flash 폴백');
             showToast('기본 모델 응답이 없어 gemini-3.8-flash로 자동 전환합니다.', 'info');
+            attempt = -1;
             continue;
           }
-          if (res.status === 429) {
-            console.warn(`[Gemini] 429 할당량 초과/속도 제한 (시도 ${attempt + 1})`);
+          if (!res.ok) {
+            if (res.status === 429) {
+              console.warn(`[Gemini] 429 할당량 초과/속도 제한 (시도 ${attempt + 1})`);
+            }
+            const retryable = res.status === 429 || res.status >= 500;
+            if (!retryable || attempt === maxRetries) break;
+            await new Promise(r => setTimeout(r, 2000 * Math.pow(2, attempt)));
+            continue;
           }
-          const retryable = res.status === 429 || res.status >= 500;
-          if (!retryable || attempt === maxRetries) break;
-          await new Promise(r => setTimeout(r, 2000 * Math.pow(2, attempt)));
+          const json = await res.json();
+          recordApiUsage(model, json?.usageMetadata);
+          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (!text) throw new Error('Gemini API로부터 빈 응답을 받았습니다.');
+          parsed = safeParseGeminiJson(text);
+          break;
         } catch (err) {
           lastErr = err;
           if (attempt === maxRetries) throw lastErr;
@@ -2989,16 +3629,22 @@ ${state.departments.join(', ')}
       const isFirst = idx === 0;
       const isLast = idx === total - 1;
       return `
-        <div class="inline-flex items-center gap-1 mr-1">
+        <div class="inline-flex items-center gap-1 mr-1" onclick="event.stopPropagation()">
           <button type="button" title="다른 부서들을 선택해 이 부서로 합치기"
             data-dept="${escapedDept}" onclick="openDeptMergeModal(this.dataset.dept)"
             class="px-2 py-0.5 rounded bg-emerald-500/80 hover:bg-emerald-500 text-white text-[10px] font-bold leading-none transition mr-0.5">부서 합치기</button>
+          <button type="button" title="맨 위로 이동" ${isFirst ? 'disabled' : ''}
+            data-dept="${escapedDept}" onclick="moveDepartmentToEdge(this.dataset.dept, 'top')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">⤒</button>
           <button type="button" title="부서 위로 이동" ${isFirst ? 'disabled' : ''}
             data-dept="${escapedDept}" onclick="moveDepartmentOrder(this.dataset.dept, 'up')"
             class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}">▲</button>
           <button type="button" title="부서 아래로 이동" ${isLast ? 'disabled' : ''}
             data-dept="${escapedDept}" onclick="moveDepartmentOrder(this.dataset.dept, 'down')"
             class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">▼</button>
+          <button type="button" title="맨 아래로 이동" ${isLast ? 'disabled' : ''}
+            data-dept="${escapedDept}" onclick="moveDepartmentToEdge(this.dataset.dept, 'bottom')"
+            class="px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold leading-none transition ${isLast ? 'opacity-30 cursor-not-allowed' : ''}">⤓</button>
         </div>
       `;
     }
@@ -3015,6 +3661,141 @@ ${state.departments.join(', ')}
       populateFilterSelect(true, prevDept, trimmed);
       renderActiveTab();
       showToast(`부서명이 "${trimmed || '자동 판별'}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function updateTranscriptContent(index, newContent) {
+      const list = state.data?.transcript;
+      if (!Array.isArray(list) || !list[index]) return;
+      const trimmed = String(newContent ?? '').trim();
+      if ((list[index].content || '') === trimmed) return;
+      pushUndoSnapshot('회의록 발언 내용 수정');
+      list[index].content = trimmed;
+      setDirtyState(true);
+      showToast('발언 내용이 수정되었습니다.', 'success');
+    }
+
+    const editingTranscriptIndices = new Set();
+    const editingQAKeys = new Set();
+
+    function toggleTranscriptEdit(origIdx, editing) {
+      if (editing) editingTranscriptIndices.add(origIdx);
+      else editingTranscriptIndices.delete(origIdx);
+      renderActiveTab();
+    }
+
+    function saveTranscriptEdit(origIdx) {
+      const spEl = document.getElementById(`trEditSpeaker-${origIdx}`);
+      const dpEl = document.getElementById(`trEditDept-${origIdx}`);
+      const ctEl = document.getElementById(`trEditContent-${origIdx}`);
+      if (!spEl || !dpEl || !ctEl) return;
+
+      const list = state.data?.transcript;
+      if (!Array.isArray(list) || !list[origIdx]) return;
+
+      const newSpeaker = spEl.value.trim();
+      const newDept = dpEl.value.trim();
+      const newContent = ctEl.value.trim();
+      if (!newSpeaker) {
+        showToast('발언자명을 입력해 주세요.', 'error');
+        return;
+      }
+
+      const prev = list[origIdx];
+      const prevSpeaker = prev.speaker || '';
+      const prevDept = prev.department || '';
+      if (prevSpeaker !== newSpeaker || prevDept !== newDept || (prev.content || '') !== newContent) {
+        pushUndoSnapshot('회의록 발언 수정');
+        prev.speaker = newSpeaker;
+        prev.department = newDept;
+        prev.content = newContent;
+        setDirtyState(true);
+        populateFilterSelect(true, prevSpeaker, newSpeaker);
+        showToast('발언 내용이 저장되었습니다.', 'success');
+      }
+
+      editingTranscriptIndices.delete(origIdx);
+      renderActiveTab();
+    }
+
+    function toggleQAEdit(key, editing) {
+      if (editing) editingQAKeys.add(key);
+      else editingQAKeys.delete(key);
+      renderActiveTab();
+    }
+
+    function saveQAPairEdit(origInqIdx, origAnsIdx, key) {
+      const counEl = document.getElementById(`qaEditCoun-${key}`);
+      const deptEl = document.getElementById(`qaEditDept-${key}`);
+      const inqSumEl = document.getElementById(`qaEditInqSum-${key}`);
+      const inqDetEl = document.getElementById(`qaEditInqDet-${key}`);
+      const ansSumEl = document.getElementById(`qaEditAnsSum-${key}`);
+      const ansPlanEl = document.getElementById(`qaEditAnsPlan-${key}`);
+      if (!counEl || !deptEl || !inqSumEl || !inqDetEl || !ansSumEl || !ansPlanEl) return;
+
+      const inquiries = state.data?.inquiries || [];
+      const answers = state.data?.answers || [];
+      const inq = origInqIdx >= 0 ? inquiries[origInqIdx] : null;
+      const ans = origAnsIdx >= 0 ? answers[origAnsIdx] : null;
+      if (!inq && !ans) return;
+
+      const newCoun = counEl.value.trim();
+      const newDept = deptEl.value.trim();
+      const newInqSum = inqSumEl.value.trim();
+      const newInqDet = inqDetEl.value.trim();
+      const newAnsSum = ansSumEl.value.trim();
+      const newAnsPlan = ansPlanEl.value.trim();
+
+      pushUndoSnapshot('질의·답변 수정');
+      const prevCoun = inq?.councilor || ans?.councilor || '';
+      if (inq) {
+        if (newCoun) inq.councilor = newCoun;
+        if (newDept) inq.targetDepartment = newDept;
+        inq.summary = newInqSum;
+        inq.detail = newInqDet;
+      }
+      if (ans) {
+        if (newCoun) ans.councilor = newCoun;
+        if (newDept) ans.department = newDept;
+        ans.summary = newAnsSum;
+        ans.actionPlan = newAnsPlan;
+      } else if (newAnsSum || newAnsPlan) {
+        answers.push({
+          councilor: newCoun || inq?.councilor || '',
+          department: newDept || inq?.targetDepartment || '',
+          summary: newAnsSum,
+          actionPlan: newAnsPlan
+        });
+        state.data.answers = answers;
+      }
+
+      setDirtyState(true);
+      populateFilterSelect(true, prevCoun, newCoun);
+      editingQAKeys.delete(key);
+      renderActiveTab();
+      showToast('질의·답변 내용이 저장되었습니다.', 'success');
+    }
+
+    function saveOrphanAnswerEdit(origAnswerIdx, key) {
+      const counEl = document.getElementById(`qaEditCoun-${key}`);
+      const deptEl = document.getElementById(`qaEditDept-${key}`);
+      const sumEl = document.getElementById(`qaEditAnsSum-${key}`);
+      const planEl = document.getElementById(`qaEditAnsPlan-${key}`);
+      const answers = state.data?.answers;
+      if (!counEl || !deptEl || !sumEl || !planEl || !Array.isArray(answers) || !answers[origAnswerIdx]) return;
+
+      const ans = answers[origAnswerIdx];
+      const prevCoun = ans.councilor || '';
+      pushUndoSnapshot('미매칭 답변 수정');
+      ans.councilor = counEl.value.trim();
+      ans.department = deptEl.value.trim();
+      ans.summary = sumEl.value.trim();
+      ans.actionPlan = planEl.value.trim();
+
+      setDirtyState(true);
+      populateFilterSelect(true, prevCoun, ans.councilor);
+      editingQAKeys.delete(key);
+      renderActiveTab();
+      showToast('미매칭 답변 내용이 저장되었습니다.', 'success');
     }
 
     function setTranscriptViewMode(mode) {
@@ -3082,6 +3863,49 @@ ${state.departments.join(', ')}
       populateFilterSelect(true, prevVal, trimmed);
       renderActiveTab();
       showToast(`미매칭 답변 ${field === 'councilor' ? '의원명' : '부서명'}이 "${trimmed}"(으)로 수정되었습니다.`, 'success');
+    }
+
+    function updateQATextDirect(origInqIdx, origAnsIdx, targetType, field, newValue) {
+      const inquiries = state.data?.inquiries || [];
+      const answers = state.data?.answers || [];
+      const trimmed = String(newValue ?? '').trim();
+      if (targetType === 'inquiry') {
+        const inq = origInqIdx >= 0 ? inquiries[origInqIdx] : null;
+        if (!inq || (inq[field] || '') === trimmed) return;
+        pushUndoSnapshot(`질의 ${field === 'summary' ? '요약' : '상세'} 수정`);
+        inq[field] = trimmed;
+      } else if (targetType === 'answer') {
+        if (origAnsIdx < 0) {
+          if (!trimmed) return;
+          const inq = origInqIdx >= 0 ? inquiries[origInqIdx] : null;
+          pushUndoSnapshot('새 부서 답변 입력');
+          answers.push({
+            councilor: inq?.councilor || '',
+            department: inq?.targetDepartment || '',
+            summary: field === 'summary' ? trimmed : '',
+            actionPlan: field === 'actionPlan' ? trimmed : ''
+          });
+          state.data.answers = answers;
+        } else {
+          const ans = answers[origAnsIdx];
+          if (!ans || (ans[field] || '') === trimmed) return;
+          pushUndoSnapshot(`답변 ${field === 'summary' ? '요약' : '조치계획'} 수정`);
+          ans[field] = trimmed;
+        }
+      }
+      setDirtyState(true);
+      showToast('질의·답변 내용이 수정되었습니다.', 'success');
+    }
+
+    function updateOrphanAnswerText(origAnswerIndex, field, newValue) {
+      const answers = state.data?.answers;
+      if (!Array.isArray(answers) || !answers[origAnswerIndex]) return;
+      const trimmed = String(newValue ?? '').trim();
+      if ((answers[origAnswerIndex][field] || '') === trimmed) return;
+      pushUndoSnapshot(`미매칭 답변 ${field === 'summary' ? '요약' : '조치계획'} 수정`);
+      answers[origAnswerIndex][field] = trimmed;
+      setDirtyState(true);
+      showToast('미매칭 답변 내용이 수정되었습니다.', 'success');
     }
 
     function updateRequestField(index, field, newValue) {
@@ -3358,6 +4182,10 @@ ${state.departments.join(', ')}
           <div class="flex items-center gap-2 text-xs text-slate-600 font-semibold">
             <span>전체 발언: <span class="text-navy-900 font-extrabold">${allList.length}</span>건</span>
             <button type="button" onclick="toggleBookmarksOnly()" class="px-2 py-0.5 rounded-lg border text-[11px] font-bold ${state.bookmarksOnly ? 'bg-amber-100 border-amber-300 text-amber-800' : 'bg-white border-slate-300 text-slate-600'}">북마크만 (${(state.bookmarks||[]).length})</button>
+            ${viewMode === 'byDept' ? `
+              <button type="button" onclick="setAllDeptsCollapsed('transcript', false)" class="px-2 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 펼치기</button>
+              <button type="button" onclick="setAllDeptsCollapsed('transcript', true)" class="px-2 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 접기</button>
+            ` : ''}
           </div>
           <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px]">
             <button onclick="setTranscriptViewMode('byDept')"
@@ -3404,24 +4232,48 @@ ${state.departments.join(', ')}
         return;
       }
 
-      const renderTranscriptCard = ({ t, origIdx, dept }) => `
-        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <input type="text" aria-label="발언자 직접 수정" list="rosterDatalist" value="${escapeHtml(t?.speaker || '')}" data-orig="${escapeHtml(t?.speaker || '')}" placeholder="발언자명 입력"
-                onkeydown="if(event.key==='Enter'){this.blur();}"
-                onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateTranscriptSpeaker(${origIdx}, v);}"
-                class="text-xs font-extrabold text-navy-900 px-2.5 py-1 rounded-lg border border-slate-300 bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              <input type="text" aria-label="부서명 직접 수정" list="rosterDatalist" value="${escapeHtml(t?.department || dept)}" data-orig="${escapeHtml(t?.department || dept)}" placeholder="부서명"
-                onkeydown="if(event.key==='Enter'){this.blur();}"
-                onblur="const v=this.value.trim();if(v!==(this.dataset.orig||'')){this.dataset.orig=v;updateTranscriptDepartment(${origIdx}, v);}"
-                class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+      const renderTranscriptCard = ({ t, origIdx, dept }) => {
+        const isEditing = editingTranscriptIndices.has(origIdx);
+        if (isEditing) {
+          return `
+            <div class="p-3.5 rounded-xl border-2 border-blue-400 bg-white space-y-2 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input id="trEditSpeaker-${origIdx}" type="text" list="rosterDatalist" value="${escapeHtml(t?.speaker || '')}" placeholder="발언자명"
+                    class="text-xs font-extrabold text-navy-900 px-2.5 py-1 rounded-lg border border-slate-300 bg-white w-36 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <input id="trEditDept-${origIdx}" type="text" list="rosterDatalist" value="${escapeHtml(t?.department || dept)}" placeholder="부서명"
+                    class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="saveTranscriptEdit(${origIdx})" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold">저장</button>
+                  <button type="button" onclick="toggleTranscriptEdit(${origIdx}, false)" class="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold">취소</button>
+                </div>
+              </div>
+              <textarea id="trEditContent-${origIdx}" rows="4"
+                class="w-full text-xs text-slate-700 px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed resize-y">${escapeHtml(t?.content || '')}</textarea>
             </div>
-            <div class="flex items-center gap-1.5"><button type="button" onclick="toggleTranscriptBookmark(${origIdx})" class="text-xs ${(state.bookmarks||[]).includes(origIdx) ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}" title="중요 발언 북마크">★</button><button type="button" onclick="seekAudioToTimestamp(this.textContent.trim())" class="text-[11px] font-mono text-indigo-600 hover:underline">${escapeHtml(t?.timestamp || '')}</button></div>
+          `;
+        }
+        return `
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-extrabold text-navy-900">${escapeHtml(t?.speaker || '')}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">${escapeHtml(t?.department || dept)}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleTranscriptEdit(${origIdx}, true)"
+                  class="px-2 py-0.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-300 text-slate-600 hover:text-blue-700 text-[10px] font-bold transition">
+                  수정하기
+                </button>
+                <button type="button" onclick="toggleTranscriptBookmark(${origIdx})" class="text-xs ${(state.bookmarks||[]).includes(origIdx) ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}" title="중요 발언 북마크">★</button>
+                <button type="button" data-audio-id="${escapeHtml(t?._audioId || '')}" data-dept="${escapeHtml(t?.department || dept || '')}" onclick="seekAudioToTimestamp(this.textContent.trim(), this.dataset.audioId, this.dataset.dept)" class="text-[11px] font-mono text-indigo-600 hover:underline">${escapeHtml(t?.timestamp || '')}</button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(t?.content || '')}</p>
           </div>
-          <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(t?.content || '')}</p>
-        </div>
-      `;
+        `;
+      };
 
       if (viewMode === 'byDept') {
         const byDept = new Map();
@@ -3435,20 +4287,33 @@ ${state.departments.join(', ')}
 
         container.innerHTML = toolbarHtml + chipsHtml + `
           <div class="space-y-4">
-            ${sortedGroups.map(([dept, items], gIdx) => `
-              <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
-                  <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
+            ${sortedGroups.map(([dept, items], gIdx) => {
+              const collapsed = isDeptCollapsed('transcript', dept);
+              const escapedDept = escapeHtml(dept);
+              return `
+              <div data-dept-card="${escapedDept}" ondragover="handleDeptDragOver(event)" ondragleave="handleDeptDragLeave(event)" ondrop="handleDeptDrop(event, this.dataset.deptCard)"
+                class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm transition">
+                <div draggable="${dept !== '부서 미지정' ? 'true' : 'false'}"
+                  ondragstart="handleDeptDragStart(event, '${escapeJsArg(dept)}')" ondragend="handleDeptDragEnd(event)"
+                  data-dept="${escapedDept}" onclick="toggleDeptCollapse('transcript', this.dataset.dept)"
+                  title="클릭하여 접기/펼치기 · 드래그하여 부서 순서 변경"
+                  class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-navy-800 transition">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-white/60 text-xs cursor-grab" title="드래그하여 순서 변경">⋮⋮</span>
+                    <span class="text-[11px] text-blue-200 font-bold">${collapsed ? '▶' : '▼'}</span>
+                    <span class="text-xs font-extrabold truncate">${escapedDept}</span>
+                  </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     ${buildDeptOrderButtons(dept, gIdx, sortedGroups.length)}
                     <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
                   </div>
                 </div>
-                <div class="p-3.5 space-y-2.5">
+                <div class="p-3.5 space-y-2.5 ${collapsed ? 'hidden' : ''}">
                   ${items.map(renderTranscriptCard).join('')}
                 </div>
               </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         `;
         return;
@@ -3480,9 +4345,13 @@ ${state.departments.join(', ')}
       const viewMode = state.qaViewMode || 'dept_councilor';
       const toolbarHtml = `
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div class="text-xs text-slate-600 font-semibold">
-            전체 질의·답변: <span class="text-blue-700 font-extrabold">${allPairs.length}</span>건
-            ${allOrphans.length > 0 ? `<span class="ml-1.5 text-amber-700 font-bold">(미매칭 답변 ${allOrphans.length}건)</span>` : ''}
+          <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-semibold">
+            <span>전체 질의·답변: <span class="text-blue-700 font-extrabold">${allPairs.length}</span>건</span>
+            ${allOrphans.length > 0 ? `<span class="text-amber-700 font-bold">(미매칭 답변 ${allOrphans.length}건)</span>` : ''}
+            ${(viewMode === 'dept_councilor' || viewMode === 'department') ? `
+              <button type="button" onclick="setAllDeptsCollapsed('qa', false)" class="px-2 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 펼치기</button>
+              <button type="button" onclick="setAllDeptsCollapsed('qa', true)" class="px-2 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 접기</button>
+            ` : ''}
           </div>
           <div class="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 text-[11px] flex-wrap">
             <button onclick="setQAViewMode('dept_councilor')"
@@ -3539,35 +4408,64 @@ ${state.departments.join(', ')}
 
       const renderQAPairCard = ({ inq, ans, origInqIdx, origAnsIdx }) => {
         const currentDept = ans?.department || inq?.targetDepartment || '담당 부서';
-        return `
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-2">
+        const qaKey = `pair_${origInqIdx}_${origAnsIdx}`;
+        const isEditing = editingQAKeys.has(qaKey);
+
+        if (isEditing) {
+          return `
+            <div class="bg-white rounded-xl p-3.5 border-2 border-blue-400 space-y-2.5 shadow-sm">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <input type="text" aria-label="질의 의원 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.councilor || '')}" data-orig="${escapeHtml(inq?.councilor || '')}" placeholder="의원명 입력"
-                    onkeydown="if(event.key==='Enter'){this.blur();}"
-                    onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'councilor', v);}"
-                    class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                  <input type="text" aria-label="대상 부서 직접 수정" list="rosterDatalist" value="${escapeHtml(inq?.targetDepartment || '')}" data-orig="${escapeHtml(inq?.targetDepartment || '')}" placeholder="부서명 입력"
-                    onkeydown="if(event.key==='Enter'){this.blur();}"
-                    onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
-                    class="text-[11px] font-semibold text-blue-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <input id="qaEditCoun-${qaKey}" type="text" list="rosterDatalist" value="${escapeHtml(inq?.councilor || '')}" placeholder="의원명"
+                    class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
+                  <input id="qaEditDept-${qaKey}" type="text" list="rosterDatalist" value="${escapeHtml(currentDept)}" placeholder="부서명"
+                    class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
                 </div>
-                <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq?.category || '질의')}</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="saveQAPairEdit(${origInqIdx}, ${origAnsIdx}, '${escapeJsArg(qaKey)}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold">저장</button>
+                  <button type="button" onclick="toggleQAEdit('${escapeJsArg(qaKey)}', false)" class="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold">취소</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <label class="block text-[10px] font-bold text-blue-700">질의 요약 / 상세</label>
+                  <input id="qaEditInqSum-${qaKey}" type="text" value="${escapeHtml(inq?.summary || '')}" placeholder="질의 핵심 요약"
+                    class="w-full text-xs font-bold text-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
+                  <textarea id="qaEditInqDet-${qaKey}" rows="3" placeholder="질의 상세 내용"
+                    class="w-full text-xs text-slate-600 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white leading-relaxed resize-y">${escapeHtml(inq?.detail || '')}</textarea>
+                </div>
+                <div class="space-y-1.5">
+                  <label class="block text-[10px] font-bold text-emerald-700">답변 요약 / 조치 계획</label>
+                  <textarea id="qaEditAnsSum-${qaKey}" rows="2" placeholder="답변 핵심 요약"
+                    class="w-full text-xs font-bold text-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white leading-relaxed resize-y">${escapeHtml(ans?.summary || '')}</textarea>
+                  <textarea id="qaEditAnsPlan-${qaKey}" rows="2" placeholder="향후 조치 계획"
+                    class="w-full text-xs text-slate-600 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white leading-relaxed resize-y">${escapeHtml(ans?.actionPlan || '')}</textarea>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-white rounded-xl p-3.5 border border-blue-100 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-xs font-extrabold text-navy-900">${escapeHtml(inq?.councilor || '의원 미지정')}</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">${escapeHtml(inq?.category || '질의')}</span>
+                </div>
+                <button type="button" onclick="toggleQAEdit('${escapeJsArg(qaKey)}', true)"
+                  class="px-2 py-0.5 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-300 text-slate-600 hover:text-blue-700 text-[10px] font-bold transition">
+                  수정하기
+                </button>
               </div>
               <p class="text-xs font-bold text-slate-800">${escapeHtml(inq?.summary || '')}</p>
-              <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(inq?.detail || '')}</p>
+              <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">${escapeHtml(inq?.detail || '')}</p>
             </div>
-            <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
-                <input type="text" value="${escapeHtml(currentDept)}" data-orig="${escapeHtml(currentDept)}" placeholder="부서명 직접 수정" list="rosterDatalist"
-                  onkeydown="if(event.key==='Enter'){this.blur();}"
-                  onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateQADirect(${origInqIdx}, ${origAnsIdx}, 'department', v);}"
-                  class="text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
-              </div>
+            <div class="bg-white rounded-xl p-3.5 border border-emerald-100 space-y-1.5">
+              <p class="text-xs font-extrabold text-emerald-800">답변 · ${escapeHtml(currentDept)}</p>
               <p class="text-xs font-bold ${ans ? 'text-slate-800' : 'text-slate-400'}">${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</p>
-              <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
+              <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
             </div>
           </div>
         `;
@@ -3592,16 +4490,27 @@ ${state.departments.join(', ')}
           html += `<div class="space-y-4">${sortedDepts.map(([dept, councilorMap], gIdx) => {
             const sortedCouncilors = Array.from(councilorMap.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ko'));
             const totalDeptCount = sortedCouncilors.reduce((acc, [, arr]) => acc + arr.length, 0);
+            const collapsed = isDeptCollapsed('qa', dept);
+            const escapedDept = escapeHtml(dept);
             return `
-              <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
-                  <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
+              <div data-dept-card="${escapedDept}" ondragover="handleDeptDragOver(event)" ondragleave="handleDeptDragLeave(event)" ondrop="handleDeptDrop(event, this.dataset.deptCard)"
+                class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm transition">
+                <div draggable="${dept !== '부서 미지정' ? 'true' : 'false'}"
+                  ondragstart="handleDeptDragStart(event, '${escapeJsArg(dept)}')" ondragend="handleDeptDragEnd(event)"
+                  data-dept="${escapedDept}" onclick="toggleDeptCollapse('qa', this.dataset.dept)"
+                  title="클릭하여 접기/펼치기 · 드래그하여 부서 순서 변경"
+                  class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-navy-800 transition">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-white/60 text-xs cursor-grab" title="드래그하여 순서 변경">⋮⋮</span>
+                    <span class="text-[11px] text-blue-200 font-bold">${collapsed ? '▶' : '▼'}</span>
+                    <span class="text-xs font-extrabold truncate">${escapedDept}</span>
+                  </div>
                   <div class="flex items-center gap-1.5 shrink-0">
                     ${buildDeptOrderButtons(dept, gIdx, sortedDepts.length)}
                     <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${totalDeptCount}건</span>
                   </div>
                 </div>
-                <div class="p-3.5 space-y-4">
+                <div class="p-3.5 space-y-4 ${collapsed ? 'hidden' : ''}">
                   ${sortedCouncilors.map(([councilor, items]) => `
                     <div class="space-y-2">
                       <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200/80">
@@ -3631,20 +4540,33 @@ ${state.departments.join(', ')}
           );
           currentVisibleDepts = viewMode === 'department' ? sortedGroups.map(([d]) => d) : [];
 
-          html += `<div class="space-y-4">${sortedGroups.map(([groupName, items], gIdx) => `
-            <div class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-              <div class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2">
-                <span class="text-xs font-extrabold">${escapeHtml(groupName)}</span>
+          html += `<div class="space-y-4">${sortedGroups.map(([groupName, items], gIdx) => {
+            const isDeptMode = viewMode === 'department';
+            const collapsed = isDeptCollapsed('qa', groupName);
+            const escapedGroup = escapeHtml(groupName);
+            return `
+            <div ${isDeptMode ? `data-dept-card="${escapedGroup}" ondragover="handleDeptDragOver(event)" ondragleave="handleDeptDragLeave(event)" ondrop="handleDeptDrop(event, this.dataset.deptCard)"` : ''}
+              class="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm transition">
+              <div ${isDeptMode ? `draggable="${groupName !== '부서 미지정' ? 'true' : 'false'}" ondragstart="handleDeptDragStart(event, '${escapeJsArg(groupName)}')" ondragend="handleDeptDragEnd(event)"` : ''}
+                data-dept="${escapedGroup}" onclick="toggleDeptCollapse('qa', this.dataset.dept)"
+                title="클릭하여 접기/펼치기${isDeptMode ? ' · 드래그하여 부서 순서 변경' : ''}"
+                class="px-4 py-2.5 bg-navy-900 text-white flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-navy-800 transition">
+                <div class="flex items-center gap-2 min-w-0">
+                  ${isDeptMode ? '<span class="text-white/60 text-xs cursor-grab" title="드래그하여 순서 변경">⋮⋮</span>' : ''}
+                  <span class="text-[11px] text-blue-200 font-bold">${collapsed ? '▶' : '▼'}</span>
+                  <span class="text-xs font-extrabold truncate">${escapedGroup}</span>
+                </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  ${viewMode === 'department' ? buildDeptOrderButtons(groupName, gIdx, sortedGroups.length) : ''}
+                  ${isDeptMode ? buildDeptOrderButtons(groupName, gIdx, sortedGroups.length) : ''}
                   <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
                 </div>
               </div>
-              <div class="p-3.5 space-y-3">
+              <div class="p-3.5 space-y-3 ${collapsed ? 'hidden' : ''}">
                 ${items.map(renderQAPairCard).join('')}
               </div>
             </div>
-          `).join('')}</div>`;
+            `;
+          }).join('')}</div>`;
         }
       }
 
@@ -3656,25 +4578,48 @@ ${state.departments.join(', ')}
               <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/20 font-semibold">${orphanAnswers.length}건</span>
             </div>
             <div class="p-3.5 space-y-2.5">
-              ${orphanAnswers.map(({ ans, origAnswerIdx }) => `
-                <div class="bg-white rounded-xl p-3.5 border border-amber-200 space-y-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <input type="text" aria-label="미매칭 답변 관련 의원 수정" list="rosterDatalist" value="${escapeHtml(ans?.councilor || '')}" data-orig="${escapeHtml(ans?.councilor || '')}" placeholder="관련 의원명"
-                        onkeydown="if(event.key==='Enter'){this.blur();}"
-                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateOrphanAnswerField(${origAnswerIdx}, 'councilor', v);}"
-                        class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                      <input type="text" aria-label="미매칭 답변 부서명 수정" list="rosterDatalist" value="${escapeHtml(ans?.department || '')}" data-orig="${escapeHtml(ans?.department || '')}" placeholder="부서명 입력"
-                        onkeydown="if(event.key==='Enter'){this.blur();}"
-                        onblur="const v=this.value.trim();if(v && v!==(this.dataset.orig||'')){this.dataset.orig=v;updateOrphanAnswerField(${origAnswerIdx}, 'department', v);}"
-                        class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              ${orphanAnswers.map(({ ans, origAnswerIdx }) => {
+                const oKey = `orphan_${origAnswerIdx}`;
+                if (editingQAKeys.has(oKey)) {
+                  return `
+                    <div class="bg-white rounded-xl p-3.5 border-2 border-amber-400 space-y-2 shadow-sm">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <input id="qaEditCoun-${oKey}" type="text" list="rosterDatalist" value="${escapeHtml(ans?.councilor || '')}" placeholder="관련 의원명"
+                            class="text-[11px] font-bold text-navy-900 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
+                          <input id="qaEditDept-${oKey}" type="text" list="rosterDatalist" value="${escapeHtml(ans?.department || '')}" placeholder="부서명"
+                            class="text-[11px] font-semibold text-emerald-700 px-2 py-1 rounded-lg border border-slate-300 bg-white w-28" />
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" onclick="saveOrphanAnswerEdit(${origAnswerIdx}, '${escapeJsArg(oKey)}')" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold">저장</button>
+                          <button type="button" onclick="toggleQAEdit('${escapeJsArg(oKey)}', false)" class="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-semibold">취소</button>
+                        </div>
+                      </div>
+                      <textarea id="qaEditAnsSum-${oKey}" rows="2" placeholder="답변 핵심 요약"
+                        class="w-full text-xs font-bold text-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white leading-relaxed resize-y">${escapeHtml(ans?.summary || '')}</textarea>
+                      <textarea id="qaEditAnsPlan-${oKey}" rows="2" placeholder="향후 조치 계획"
+                        class="w-full text-xs text-slate-600 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white leading-relaxed resize-y">${escapeHtml(ans?.actionPlan || '')}</textarea>
                     </div>
-                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">미매칭 답변</span>
+                  `;
+                }
+                return `
+                  <div class="bg-white rounded-xl p-3.5 border border-amber-200 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-extrabold text-navy-900">${escapeHtml(ans?.councilor || '의원 미지정')}</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">${escapeHtml(ans?.department || '부서 미지정')}</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">미매칭 답변</span>
+                      </div>
+                      <button type="button" onclick="toggleQAEdit('${escapeJsArg(oKey)}', true)"
+                        class="px-2 py-0.5 rounded-lg bg-slate-50 hover:bg-amber-50 border border-slate-300 text-slate-600 hover:text-amber-700 text-[10px] font-bold transition">
+                        수정하기
+                      </button>
+                    </div>
+                    <p class="text-xs font-bold text-slate-800">${escapeHtml(ans?.summary || ans?.actionPlan || '-')}</p>
+                    <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
                   </div>
-                  <p class="text-xs font-bold text-slate-800">${escapeHtml(ans?.summary || ans?.actionPlan || '-')}</p>
-                  <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-emerald-700">조치 계획:</span> ${escapeHtml(ans?.actionPlan || '-')}</p>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           </div>
         `;
@@ -3755,6 +4700,10 @@ ${state.departments.join(', ')}
             </label>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
+            ${viewMode === 'grouped' ? `
+              <button type="button" onclick="setAllDeptsCollapsed('requests', false)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 펼치기</button>
+              <button type="button" onclick="setAllDeptsCollapsed('requests', true)" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold">모두 접기</button>
+            ` : ''}
             <button type="button" onclick="bulkVerifyDepartment('__ALL__', true)" class="px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-bold transition">
               전체 확인
             </button>
@@ -3801,16 +4750,27 @@ ${state.departments.join(', ')}
           <div class="space-y-3">
             ${sortedDepts.map(([dept, items], gIdx) => {
               const done = items.filter(i => i.r?.verified).length;
+              const collapsed = isDeptCollapsed('requests', dept);
+              const escapedDept = escapeHtml(dept);
               return `
-                <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 shadow-sm">
-                  <div class="px-4 py-2.5 bg-navy-900 text-white flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-xs font-extrabold">${escapeHtml(dept)}</span>
-                    <div class="flex items-center gap-1.5 text-[11px] shrink-0 flex-wrap">
-                      <button type="button" data-dept="${escapeHtml(dept)}" onclick="bulkVerifyDepartment(this.dataset.dept, ${done < items.length ? 'true' : 'false'})"
+                <div data-dept-card="${escapedDept}" ondragover="handleDeptDragOver(event)" ondragleave="handleDeptDragLeave(event)" ondrop="handleDeptDrop(event, this.dataset.deptCard)"
+                  class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 shadow-sm transition">
+                  <div draggable="${dept !== '부서 미지정' ? 'true' : 'false'}"
+                    ondragstart="handleDeptDragStart(event, '${escapeJsArg(dept)}')" ondragend="handleDeptDragEnd(event)"
+                    data-dept="${escapedDept}" onclick="toggleDeptCollapse('requests', this.dataset.dept)"
+                    title="클릭하여 접기/펼치기 · 드래그하여 부서 순서 변경"
+                    class="px-4 py-2.5 bg-navy-900 text-white flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-navy-800 transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="text-white/60 text-xs cursor-grab" title="드래그하여 순서 변경">⋮⋮</span>
+                      <span class="text-[11px] text-blue-200 font-bold">${collapsed ? '▶' : '▼'}</span>
+                      <span class="text-xs font-extrabold truncate">${escapedDept}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 text-[11px] shrink-0 flex-wrap" onclick="event.stopPropagation()">
+                      <button type="button" data-dept="${escapedDept}" onclick="bulkVerifyDepartment(this.dataset.dept, ${done < items.length ? 'true' : 'false'})"
                         class="px-2 py-0.5 rounded bg-white/15 hover:bg-white/30 text-white text-[10px] font-bold transition">
                         ${done < items.length ? '일괄 확인' : '확인 해제'}
                       </button>
-                      <button type="button" data-dept="${escapeHtml(dept)}" onclick="copyRequestsSummary(this.dataset.dept)"
+                      <button type="button" data-dept="${escapedDept}" onclick="copyRequestsSummary(this.dataset.dept)"
                         class="px-2 py-0.5 rounded bg-indigo-500/80 hover:bg-indigo-500 text-white text-[10px] font-bold transition">
                         요약 복사
                       </button>
@@ -3819,7 +4779,7 @@ ${state.departments.join(', ')}
                       <span class="px-2 py-0.5 rounded-full bg-white/20 font-semibold">${items.length}건</span>
                     </div>
                   </div>
-                  <ul class="divide-y divide-slate-200 bg-white">
+                  <ul class="divide-y divide-slate-200 bg-white ${collapsed ? 'hidden' : ''}">
                     ${items.map(({ r, origIdx }) => `
                       <li class="p-3 flex flex-wrap items-start justify-between gap-2 text-xs">
                         <div class="flex items-start gap-2 min-w-0 flex-1">
@@ -4254,6 +5214,12 @@ ${state.departments.join(', ')}
           return;
         }
         state.archives.unshift(entry);
+        if (draftSaveTimer) {
+          clearTimeout(draftSaveTimer);
+          draftSaveTimer = null;
+        }
+        await deleteArchiveEntryDB(DRAFT_STORE_KEY);
+        document.getElementById('draftRecoveryBanner')?.classList.add('hidden');
         updateArchiveBadge();
         if (inputEl) inputEl.value = '';
         setDirtyState(false);
@@ -4357,10 +5323,10 @@ ${state.departments.join(', ')}
           : '';
         return `
           <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="min-w-0 flex-1">
+            <div class="flex flex-col gap-2.5">
+              <div class="min-w-0">
                 <div id="archiveTitleDisplay-${escapeHtml(item.id)}">
-                  <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(item.title)}${audioBadge}</p>
+                  <p class="text-xs sm:text-sm font-extrabold text-navy-900 break-words leading-snug" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}${audioBadge}</p>
                   <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(dt)} · 질의 ${qaCnt}건 · 요구자료 ${reqCnt}건</p>
                 </div>
                 <div id="archiveRenameRow-${escapeHtml(item.id)}" class="hidden flex items-center gap-1.5 mt-1">
@@ -4474,43 +5440,103 @@ ${state.departments.join(', ')}
       failedChunks = [];
       updateFailedChunksBanner();
       state.data = JSON.parse(JSON.stringify(target.data));
+      if (Array.isArray(state.data.transcript)) {
+        state.data.transcript.forEach(t => {
+          if (t && !t._audioId && target.hasAudio) t._audioId = id;
+        });
+      }
       clearUndoHistory();
       setDirtyState(false);
+      mergedArchiveAudios = [];
       if (target.hasAudio) {
         const record = await getArchiveAudio(id);
         if (record && record.blob) {
-          setLastRecordedAudio(record.blob, record.filename || target.audioFilename || '순천시의회_녹음.m4a');
+          const fname = record.filename || target.audioFilename || '순천시의회_녹음.m4a';
+          setLastRecordedAudio(record.blob, fname);
+          const trackDepts = new Set();
+          (target.data?.transcript || []).forEach(t => { if (t?.department) trackDepts.add(String(t.department).trim()); });
+          (target.data?.inquiries || []).forEach(i => { if (i?.targetDepartment) trackDepts.add(String(i.targetDepartment).trim()); });
+          (target.data?.answers || []).forEach(a => { if (a?.department) trackDepts.add(String(a.department).trim()); });
+          (target.data?.materialRequests || []).forEach(r => { if (r?.department) trackDepts.add(String(r.department).trim()); });
+          mergedArchiveAudios.push({
+            id,
+            title: target.title,
+            departments: Array.from(trackDepts).filter(Boolean),
+            blob: record.blob,
+            filename: fname,
+            offsetSec: 0,
+            durationSec: 0
+          });
         }
       }
+      updateMergedAudioSelectUI();
       populateFilterSelect(false);
       updateStats();
       renderActiveTab();
-      closeArchiveModal();
       showToast(`"${target.title}" 회의록을 불러왔습니다.`, 'success');
     }
 
-    function mergeArchiveItem(id) {
+    async function mergeArchiveItem(id) {
       const target = state.archives.find(a => a.id === id);
       if (!target || !target.data) return;
       if (blockIfBusy()) return;
       if (!state.data) clearLastRecordedAudio();
 
-      if (state.data) {
-        pushUndoSnapshot(`아카이브 병합 (${target.title})`);
-      }
+      let audioAdded = false;
+      const attachTargetAudio = async () => {
+        if (!target.hasAudio) return;
+        const record = await getArchiveAudio(id);
+        if (!record || !record.blob) return;
+        const fname = record.filename || target.audioFilename || '순천시의회_녹음.m4a';
+        if (!mergedArchiveAudios.some(a => a.id === id)) {
+          const prevEnd = mergedArchiveAudios.reduce((acc, a) => acc + (a.durationSec || 0), 0);
+          const trackDepts = new Set();
+          (target.data?.transcript || []).forEach(t => { if (t?.department) trackDepts.add(String(t.department).trim()); });
+          (target.data?.inquiries || []).forEach(i => { if (i?.targetDepartment) trackDepts.add(String(i.targetDepartment).trim()); });
+          (target.data?.answers || []).forEach(a => { if (a?.department) trackDepts.add(String(a.department).trim()); });
+          (target.data?.materialRequests || []).forEach(r => { if (r?.department) trackDepts.add(String(r.department).trim()); });
+          mergedArchiveAudios.push({
+            id,
+            title: target.title,
+            departments: Array.from(trackDepts).filter(Boolean),
+            blob: record.blob,
+            filename: fname,
+            offsetSec: prevEnd,
+            durationSec: 0
+          });
+          audioAdded = true;
+        }
+        if (!lastRecordedBlob) {
+          setLastRecordedAudio(record.blob, fname);
+        }
+        updateMergedAudioSelectUI();
+      };
 
       if (!state.data) {
         state.data = JSON.parse(JSON.stringify(target.data));
+        if (Array.isArray(state.data.transcript) && target.hasAudio) {
+          state.data.transcript.forEach(t => {
+            if (t && !t._audioId) t._audioId = id;
+          });
+        }
+        await attachTargetAudio();
+        clearUndoHistory();
         setDirtyState(true);
         populateFilterSelect(false);
         updateStats();
         renderActiveTab();
-        closeArchiveModal();
-        showToast(`"${target.title}" 회의록을 현재 화면에 추가했습니다.`, 'success');
+        showToast(`"${target.title}" 회의록을 현재 화면에 추가했습니다.${audioAdded ? ' (오디오 포함)' : ''}`, 'success');
         return;
       }
 
+      pushUndoSnapshot(`아카이브 병합 (${target.title})`);
+
       const incoming = JSON.parse(JSON.stringify(target.data));
+      if (Array.isArray(incoming.transcript) && target.hasAudio) {
+        incoming.transcript.forEach(t => {
+          if (t && !t._audioId) t._audioId = id;
+        });
+      }
       const norm = (s) => String(s || '').replace(/\s+/g, '').replace(/[.,!?]/g, '');
 
       const appendUnique = (dest, src, keyFn) => {
@@ -4545,12 +5571,13 @@ ${state.departments.join(', ')}
           : incoming.summary;
       }
 
+      await attachTargetAudio();
+
       setDirtyState(true);
       populateFilterSelect(true);
       updateStats();
       renderActiveTab();
-      closeArchiveModal();
-      showToast(`"${target.title}" 병합 완료 (발언 +${addedTr}, 질의 +${addedInq}, 답변 +${addedAns}, 요구자료 +${addedReq})`, 'success');
+      showToast(`"${target.title}" 병합 완료 (발언 +${addedTr}, 질의 +${addedInq}, 답변 +${addedAns}, 요구자료 +${addedReq})${audioAdded ? ' · 오디오 추가됨' : ''}`, 'success');
     }
 
     async function deleteArchiveItem(id) {
@@ -4735,33 +5762,144 @@ ${state.departments.join(', ')}
       return map[section] || map.all;
     }
 
-    function exportToExcel(section = 'all') {
-      if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
-      const ds = getExportDataset();
-      const wb = XLSX.utils.book_new();
+    async function downloadStyledExcel(sections, ds, filename) {
+      const wb = new ExcelJS.Workbook();
+      wb.creator = '순천시의회 AI 실시간 회의록 분석기';
+      wb.created = new Date();
 
-      if (section === 'all' || section === 'transcript') {
+      const NAVY = 'FF132944';
+      const SUB_NAVY = 'FF1E3A5F';
+      const ZEBRA = 'FFF8FAFC';
+      const BORDER_COLOR = 'FFCBD5E1';
+      const TEXT_DARK = 'FF0F172A';
+      const TEXT_MUTED = 'FF475569';
+      const TEXT_TEAL = 'FF0F766E';
+      const AMBER_BG = 'FFFEF3C7';
+      const AMBER_TEXT = 'FF92400E';
+
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: BORDER_COLOR } },
+        left: { style: 'thin', color: { argb: BORDER_COLOR } },
+        bottom: { style: 'thin', color: { argb: BORDER_COLOR } },
+        right: { style: 'thin', color: { argb: BORDER_COLOR } }
+      };
+
+      function setupStyledSheet(sheetName, title, colDefs, rows, options = {}) {
+        const ws = wb.addWorksheet(sheetName, {
+          views: [{ state: 'frozen', ySplit: 4 }]
+        });
+
+        ws.columns = colDefs.map(c => ({ width: c.width }));
+        const colCount = colDefs.length;
+
+        ws.mergeCells(1, 1, 1, colCount);
+        const titleCell = ws.getCell(1, 1);
+        titleCell.value = `순천시의회 ${title}`;
+        titleCell.font = { name: '맑은 고딕', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
+        titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
+        titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        ws.getRow(1).height = 34;
+
+        ws.mergeCells(2, 1, 2, colCount);
+        const metaCell = ws.getCell(2, 1);
+        const filterInfo = ds.isFiltered ? `  |  필터: ${ds.filterLabel}` : '';
+        metaCell.value = `출력일시: ${new Date().toLocaleString('ko-KR')}  |  총 ${rows.length}건${filterInfo}`;
+        metaCell.font = { name: '맑은 고딕', size: 9, color: { argb: TEXT_MUTED } };
+        metaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F7' } };
+        metaCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        metaCell.border = { bottom: { style: 'medium', color: { argb: NAVY } } };
+        ws.getRow(2).height = 20;
+
+        ws.getRow(3).height = 8;
+
+        const headerRow = ws.getRow(4);
+        headerRow.height = 26;
+        colDefs.forEach((col, idx) => {
+          const cell = headerRow.getCell(idx + 1);
+          cell.value = col.header;
+          cell.font = { name: '맑은 고딕', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SUB_NAVY } };
+          cell.alignment = { vertical: 'middle', horizontal: col.headerAlign || 'center', wrapText: true };
+          cell.border = thinBorder;
+        });
+
+        rows.forEach((rowData, rIdx) => {
+          const excelRow = ws.getRow(5 + rIdx);
+          const isOrphan = options.orphanChecker ? options.orphanChecker(rowData) : false;
+          const bgColor = isOrphan ? AMBER_BG : (rIdx % 2 === 1 ? ZEBRA : 'FFFFFFFF');
+          let maxLines = 1;
+
+          colDefs.forEach((col, cIdx) => {
+            const val = rowData[cIdx] ?? '';
+            const cell = excelRow.getCell(cIdx + 1);
+            cell.value = val;
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
+            cell.border = thinBorder;
+            cell.alignment = {
+              vertical: 'top',
+              horizontal: col.align || 'left',
+              wrapText: true
+            };
+            cell.font = {
+              name: '맑은 고딕',
+              size: 9.5,
+              bold: Boolean(col.bold),
+              color: {
+                argb: isOrphan && col.accent ? AMBER_TEXT : (col.color || TEXT_DARK)
+              }
+            };
+
+            const text = String(val);
+            const charsPerLine = Math.max(8, Math.floor((col.width - 2) * 1.15));
+            const lines = text.split('\n').reduce((sum, part) => sum + Math.max(1, Math.ceil(part.length / charsPerLine)), 0);
+            if (lines > maxLines) maxLines = lines;
+          });
+
+          excelRow.height = Math.min(240, Math.max(22, maxLines * 14.5 + 8));
+        });
+
+        ws.autoFilter = {
+          from: { row: 4, column: 1 },
+          to: { row: 4 + rows.length, column: colCount }
+        };
+        ws.pageSetup = {
+          paperSize: 9,
+          orientation: 'landscape',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+        };
+        ws.pageSetup.printTitlesRow = '1:4';
+      }
+
+      if (sections.includes('transcript')) {
         const isByDept = (state.transcriptViewMode || 'byDept') === 'byDept';
         const trList = isByDept
           ? [...ds.transcript].sort((a, b) => compareByDeptOrder(a._resolvedDept, b._resolvedDept))
           : ds.transcript;
-        const trAoa = isByDept
+
+        const cols = isByDept
           ? [
-              ['관련 부서', '시간', '발언자', '발언 내용'],
-              ...trList.map(t => [t?._resolvedDept || '부서 미지정', t?.timestamp || '', t?.speaker || '', t?.content || ''])
+              { header: '관련 부서', width: 18, align: 'center', bold: true, color: TEXT_TEAL },
+              { header: '시간', width: 10, align: 'center', color: TEXT_MUTED },
+              { header: '발언자', width: 22, align: 'center', bold: true, color: NAVY },
+              { header: '발언 내용', width: 85, align: 'left' }
             ]
           : [
-              ['시간', '발언자', '발언 내용'],
-              ...trList.map(t => [t?.timestamp || '', t?.speaker || '', t?.content || ''])
+              { header: '시간', width: 10, align: 'center', color: TEXT_MUTED },
+              { header: '발언자', width: 22, align: 'center', bold: true, color: NAVY },
+              { header: '발언 내용', width: 95, align: 'left' }
             ];
-        const trWs = XLSX.utils.aoa_to_sheet(trAoa);
-        trWs['!cols'] = isByDept
-          ? [{ wch: 18 }, { wch: 10 }, { wch: 22 }, { wch: 90 }]
-          : [{ wch: 10 }, { wch: 22 }, { wch: 90 }];
-        XLSX.utils.book_append_sheet(wb, trWs, '전체회의록');
+
+        const rows = trList.map(t => isByDept
+          ? [t?._resolvedDept || '부서 미지정', t?.timestamp || '', t?.speaker || '', t?.content || '']
+          : [t?.timestamp || '', t?.speaker || '', t?.content || '']
+        );
+        setupStyledSheet('전체회의록', '전체 회의록 (전문)', cols, rows);
       }
 
-      if (section === 'all' || section === 'qa') {
+      if (sections.includes('qa')) {
         const qaMode = state.qaViewMode || 'dept_councilor';
         const sortedPairs = [...ds.pairs].sort((a, b) => {
           const deptA = (a.ans?.department || a.inq?.targetDepartment || '부서 미지정').trim();
@@ -4774,8 +5912,17 @@ ${state.departments.join(', ')}
           return counA.localeCompare(counB, 'ko') || compareByDeptOrder(deptA, deptB);
         });
 
-        const qaAoa = [
-          ['질의 의원', '분류', '대상 부서', '질의 요약', '질의 상세', '부서 답변 요약', '조치 계획'],
+        const cols = [
+          { header: '질의 의원', width: 16, align: 'center', bold: true, color: NAVY, accent: true },
+          { header: '분류', width: 12, align: 'center', color: TEXT_MUTED, accent: true },
+          { header: '대상 부서', width: 16, align: 'center', bold: true, color: TEXT_TEAL, accent: true },
+          { header: '질의 요약', width: 30, align: 'left', bold: true },
+          { header: '질의 상세', width: 42, align: 'left' },
+          { header: '부서 답변 요약', width: 38, align: 'left' },
+          { header: '조치 계획', width: 32, align: 'left' }
+        ];
+
+        const rows = [
           ...sortedPairs.map(({ inq, ans }) => [
             inq?.councilor || '',
             inq?.category || '',
@@ -4795,81 +5942,48 @@ ${state.departments.join(', ')}
             ans?.actionPlan || ''
           ])
         ];
-        const qaWs = XLSX.utils.aoa_to_sheet(qaAoa);
-        qaWs['!cols'] = [
-          { wch: 20 }, { wch: 14 }, { wch: 16 },
-          { wch: 32 }, { wch: 48 }, { wch: 42 }, { wch: 36 }
-        ];
-        XLSX.utils.book_append_sheet(wb, qaWs, '질의및답변');
-      }
-
-      if (section === 'all' || section === 'requests') {
-        const sortedReqs = [...ds.requests].sort((a, b) =>
-          compareByDeptOrder(a?.department || '부서 미지정', b?.department || '부서 미지정')
-        );
-        const reqAoa = [
-          ['검수 확인', '요구 의원', '제출 부서', '요구 자료명', '세부 내용/범위', '제출 기한'],
-          ...sortedReqs.map(r => [
-            r?.verified ? '확인 완료' : '미확인',
-            r?.councilor || '',
-            r?.department || '',
-            r?.documentName || '',
-            r?.detailScope || '',
-            r?.deadline || ''
-          ])
-        ];
-        const reqWs = XLSX.utils.aoa_to_sheet(reqAoa);
-        reqWs['!cols'] = [{ wch: 12 }, { wch: 20 }, { wch: 18 }, { wch: 34 }, { wch: 44 }, { wch: 16 }];
-        XLSX.utils.book_append_sheet(wb, reqWs, '요구자료목록');
-      }
-
-      const splitByDept = Boolean(document.getElementById('exportSplitDeptSheetsToggle')?.checked);
-      if (splitByDept) {
-        const deptNames = new Set();
-        ds.transcript.forEach(t => deptNames.add((t?._resolvedDept || '부서 미지정').trim()));
-        ds.pairs.forEach(({ inq, ans }) => deptNames.add((ans?.department || inq?.targetDepartment || '부서 미지정').trim()));
-        ds.requests.forEach(r => deptNames.add((r?.department || '부서 미지정').trim()));
-        const sortedDepts = Array.from(deptNames).filter(Boolean).sort((a, b) => compareByDeptOrder(a, b));
-        const usedSheetNames = new Set(wb.SheetNames);
-
-        sortedDepts.forEach(dept => {
-          const dPairs = ds.pairs.filter(({ inq, ans }) => (ans?.department || inq?.targetDepartment || '부서 미지정').trim() === dept);
-          const dReqs = ds.requests.filter(r => (r?.department || '부서 미지정').trim() === dept);
-          if (dPairs.length === 0 && dReqs.length === 0) return;
-
-          const aoa = [
-            [`[${dept}] 질의 및 답변 (Q&A)`],
-            ['질의 의원', '분류', '질의 요약', '질의 상세', '부서 답변 요약', '조치 계획'],
-            ...dPairs.map(({ inq, ans }) => [
-              inq?.councilor || '', inq?.category || '', inq?.summary || '', inq?.detail || '',
-              ans?.summary || ans?.actionPlan || '-', ans?.actionPlan || ''
-            ]),
-            [],
-            [`[${dept}] 요구자료 목록`],
-            ['검수 확인', '요구 의원', '요구 자료명', '세부 내용/범위', '제출 기한'],
-            ...dReqs.map(r => [
-              r?.verified ? '확인 완료' : '미확인',
-              r?.councilor || '', r?.documentName || '', r?.detailScope || '', r?.deadline || ''
-            ])
-          ];
-          const ws = XLSX.utils.aoa_to_sheet(aoa);
-          ws['!cols'] = [{ wch: 16 }, { wch: 16 }, { wch: 30 }, { wch: 42 }, { wch: 36 }, { wch: 28 }];
-
-          let sheetName = dept.replace(/[\\/?*[\]:]/g, '_').slice(0, 28) || '부서';
-          let suffix = 1;
-          while (usedSheetNames.has(sheetName)) {
-            sheetName = `${dept.replace(/[\\/?*[\]:]/g, '_').slice(0, 25)}_${suffix++}`;
-          }
-          usedSheetNames.add(sheetName);
-          XLSX.utils.book_append_sheet(wb, ws, sheetName);
+        setupStyledSheet('질의및답변', '질의 및 답변 (Q&A)', cols, rows, {
+          orphanChecker: (r) => r[1] === '미매칭 답변'
         });
       }
 
-      XLSX.writeFile(wb, `${getExportFilenamePrefix(section, ds.isFiltered)}.xlsx`);
+      if (sections.includes('requests')) {
+        const sortedReqs = [...ds.requests].sort((a, b) =>
+          compareByDeptOrder(a?.department || '부서 미지정', b?.department || '부서 미지정')
+        );
+        const cols = [
+          { header: '연번', width: 7, align: 'center', color: TEXT_MUTED },
+          { header: '제출 부서', width: 18, align: 'center', bold: true, color: TEXT_TEAL },
+          { header: '요구 의원', width: 16, align: 'center', bold: true, color: NAVY },
+          { header: '요구 자료명', width: 34, align: 'left', bold: true },
+          { header: '세부 내용 / 범위', width: 46, align: 'left' },
+          { header: '제출 기한', width: 15, align: 'center', color: TEXT_MUTED }
+        ];
+        const rows = sortedReqs.map((r, i) => [
+          i + 1,
+          r?.department || '',
+          r?.councilor || '',
+          r?.documentName || '',
+          r?.detailScope || '',
+          r?.deadline || ''
+        ]);
+        setupStyledSheet('요구자료목록', '의원 요구자료 목록', cols, rows);
+      }
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+      triggerBlobDownload(blob, `${filename}.xlsx`);
+    }
+
+    async function exportToExcel(section = 'all') {
+      if (!state.data) { showToast('내보낼 회의록 데이터가 없습니다.', 'error'); return; }
+      const ds = getExportDataset();
+      const sections = section === 'all' ? ['transcript', 'qa', 'requests'] : [section];
+      await downloadStyledExcel(sections, ds, getExportFilenamePrefix(section, ds.isFiltered));
       showToast(
-        splitByDept
-          ? '부서별 시트가 포함된 엑셀(.xlsx) 파일이 다운로드되었습니다.'
-          : (ds.isFiltered ? '필터 기준 엑셀(.xlsx) 파일이 다운로드되었습니다.' : '엑셀(.xlsx) 파일이 다운로드되었습니다.'),
+        ds.isFiltered ? '필터 기준 엑셀(.xlsx) 파일이 다운로드되었습니다.' : '엑셀(.xlsx) 파일이 다운로드되었습니다.',
         'success'
       );
     }
@@ -4884,44 +5998,59 @@ ${state.departments.join(', ')}
         requests: '의원 요구자료 목록'
       };
 
+      const title = sectionTitleMap[section] || sectionTitleMap.all;
+      const printDate = new Date().toLocaleString('ko-KR');
+
       let body = `
-        <div style="border-bottom:3px solid #132944;padding-bottom:10px;margin-bottom:18px;">
-          <h1 style="font-size:20px;font-weight:bold;color:#132944;margin:0 0 4px 0;">순천시의회 ${sectionTitleMap[section] || sectionTitleMap.all}</h1>
-          <p style="font-size:11px;color:#64748b;margin:0;">출력일시: ${new Date().toLocaleString('ko-KR')}${isFiltered ? ` · 필터 적용: ${escapeHtml(filterLabel)}` : ''}</p>
+        <div style="background:#132944;color:#ffffff;padding:18px 22px;border-radius:6px 6px 0 0;margin-bottom:0;">
+          <p style="font-size:10px;letter-spacing:1.2px;color:#93c5fd;margin:0 0 4px 0;font-weight:bold;">SUNCHEON CITY COUNCIL · AI 회의록 분석 보고서</p>
+          <h1 style="font-size:20px;font-weight:bold;color:#ffffff;margin:0 0 6px 0;">순천시의회 ${escapeHtml(title)}</h1>
+          <p style="font-size:10.5px;color:#cbd5e1;margin:0;">출력일시: ${escapeHtml(printDate)}${isFiltered ? ` &nbsp;|&nbsp; 필터 적용: ${escapeHtml(filterLabel)}` : ''}</p>
         </div>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:18px;background:#f8fafc;border:1px solid #cbd5e1;border-top:none;">
+          <tr>
+            <td style="padding:9px 12px;text-align:center;border-right:1px solid #cbd5e1;width:33.3%;">
+              <div style="font-size:9.5px;color:#64748b;margin-bottom:2px;">전체 발언</div>
+              <div style="font-size:14px;font-weight:bold;color:#132944;">${transcript.length}건</div>
+            </td>
+            <td style="padding:9px 12px;text-align:center;border-right:1px solid #cbd5e1;width:33.3%;">
+              <div style="font-size:9.5px;color:#64748b;margin-bottom:2px;">질의·답변 (Q&A)</div>
+              <div style="font-size:14px;font-weight:bold;color:#1d4ed8;">${matchedPairs.length}건</div>
+            </td>
+            <td style="padding:9px 12px;text-align:center;width:33.3%;">
+              <div style="font-size:9.5px;color:#64748b;margin-bottom:2px;">의원 요구자료</div>
+              <div style="font-size:14px;font-weight:bold;color:#b45309;">${requests.length}건</div>
+            </td>
+          </tr>
+        </table>
       `;
-      if (state.data?.summary && String(state.data.summary).trim()) {
-        body += `
-          <div style="margin:0 0 16px 0;padding:10px 14px;background:#f1f5f9;border-left:4px solid #2563eb;font-size:11px;line-height:1.6;color:#1e293b;">
-            <strong style="color:#132944;">회의 핵심 요약:</strong><br/>
-            <span style="white-space:pre-wrap;">${escapeHtml(state.data.summary)}</span>
-          </div>
-        `;
-      }
 
       if (section === 'all' || section === 'transcript') {
         const isByDept = (state.transcriptViewMode || 'byDept') === 'byDept';
         const trList = isByDept
           ? [...transcript].sort((a, b) => compareByDeptOrder(a._resolvedDept, b._resolvedDept))
           : transcript;
+
         body += `
-          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">전체 회의록 (전문${isByDept ? ' · 부서별 정렬' : ''})</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+          <h2 style="font-size:12.5px;font-weight:bold;color:#132944;margin:20px 0 8px 0;padding:6px 12px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">
+            전체 회의록 (전문${isByDept ? ' · 부서별 정렬' : ''})
+          </h2>
+          <table style="width:100%;border-collapse:collapse;font-size:9.5px;line-height:1.55;table-layout:fixed;word-break:break-word;">
             <thead style="display:table-header-group;">
               <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
-                ${isByDept ? '<th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">관련 부서</th>' : ''}
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:58px;text-align:center;">시간</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:115px;text-align:center;">발언자</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">발언 내용</th>
+                ${isByDept ? '<th style="border:1px solid #1e3a5f;padding:7px 5px;width:88px;text-align:center;">관련 부서</th>' : ''}
+                <th style="border:1px solid #1e3a5f;padding:7px 4px;width:54px;text-align:center;">시간</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 6px;width:112px;text-align:center;">발언자</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 9px;text-align:left;">발언 내용</th>
               </tr>
             </thead>
             <tbody>
               ${trList.map((t, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
-                  ${isByDept ? `<td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;text-align:center;color:#047857;font-weight:bold;">${escapeHtml(t?._resolvedDept || '부서 미지정')}</td>` : ''}
-                  <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(t?.timestamp || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(t?.speaker || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:6px 8px;white-space:pre-wrap;color:#1e293b;">${escapeHtml(t?.content || '')}</td>
+                  ${isByDept ? `<td style="border:1px solid #cbd5e1;padding:6px 5px;vertical-align:top;text-align:center;color:#0f766e;font-weight:bold;">${escapeHtml(t?._resolvedDept || '부서 미지정')}</td>` : ''}
+                  <td style="border:1px solid #cbd5e1;padding:6px 4px;vertical-align:top;text-align:center;color:#64748b;font-family:monospace;">${escapeHtml(t?.timestamp || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 6px;font-weight:bold;vertical-align:top;color:#132944;text-align:center;">${escapeHtml(t?.speaker || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 9px;white-space:pre-wrap;color:#1e293b;">${escapeHtml(t?.content || '')}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -4944,23 +6073,25 @@ ${state.departments.join(', ')}
         const qaModeLabel = qaMode === 'dept_councilor' ? '부서별 → 의원별' : (qaMode === 'department' ? '부서별' : '의원별');
 
         body += `
-          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">질의 및 답변 (Q&A · ${qaModeLabel} 정렬)</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+          <h2 style="font-size:12.5px;font-weight:bold;color:#132944;margin:20px 0 8px 0;padding:6px 12px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">
+            질의 및 답변 (Q&A · ${qaModeLabel} 정렬)
+          </h2>
+          <table style="width:100%;border-collapse:collapse;font-size:9.5px;line-height:1.55;table-layout:fixed;word-break:break-word;">
             <thead style="display:table-header-group;">
               <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:95px;text-align:center;">질의 의원</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">대상 부서</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">질의 내용</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">부서 답변 및 조치 계획</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 5px;width:90px;text-align:center;">질의 의원</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 5px;width:88px;text-align:center;">대상 부서</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 9px;text-align:left;">질의 내용</th>
+                <th style="border:1px solid #1e3a5f;padding:7px 9px;text-align:left;">부서 답변 및 조치 계획</th>
               </tr>
             </thead>
             <tbody>
               ${sortedPairs.map(({ inq, ans }, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
-                  <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(inq?.councilor || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(ans?.department || inq?.targetDepartment || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(inq?.summary || '')}</strong>${inq?.detail ? `<br/><span style="color:#475569;">${escapeHtml(inq.detail)}</span>` : ''}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</strong>${ans?.actionPlan ? `<br/><span style="color:#047857;font-weight:bold;">조치 계획:</span> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span>` : ''}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 5px;font-weight:bold;vertical-align:top;color:#132944;text-align:center;">${escapeHtml(inq?.councilor || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 5px;vertical-align:top;color:#0f766e;font-weight:bold;text-align:center;">${escapeHtml(ans?.department || inq?.targetDepartment || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 9px;vertical-align:top;color:#0f172a;"><strong>${escapeHtml(inq?.summary || '')}</strong>${inq?.detail ? `<div style="margin-top:3px;color:#475569;">${escapeHtml(inq.detail)}</div>` : ''}</td>
+                  <td style="border:1px solid #cbd5e1;padding:7px 9px;vertical-align:top;color:#0f172a;"><strong>${escapeHtml(ans?.summary || ans?.actionPlan || '(개별 답변 미추출 — 전체 회의록 참고)')}</strong>${ans?.actionPlan ? `<div style="margin-top:3px;color:#047857;"><b>조치 계획:</b> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span></div>` : ''}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -4969,21 +6100,23 @@ ${state.departments.join(', ')}
 
         if (orphanAnswers.length > 0) {
           body += `
-            <h3 style="font-size:12px;font-weight:bold;color:#92400e;margin:14px 0 6px 0;padding:4px 10px;background:#fef3c7;border-left:4px solid #d97706;page-break-after:avoid;break-after:avoid;">미매칭 부서 답변 (추가 확인 필요)</h3>
-            <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+            <h3 style="font-size:11.5px;font-weight:bold;color:#92400e;margin:14px 0 6px 0;padding:5px 10px;background:#fef3c7;border-left:4px solid #d97706;page-break-after:avoid;break-after:avoid;">
+              미매칭 부서 답변 (추가 확인 필요)
+            </h3>
+            <table style="width:100%;border-collapse:collapse;font-size:9.5px;line-height:1.55;table-layout:fixed;word-break:break-word;">
               <thead style="display:table-header-group;">
                 <tr style="background:#b45309;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
-                  <th style="border:1px solid #cbd5e1;padding:6px;width:95px;text-align:center;">관련 의원</th>
-                  <th style="border:1px solid #cbd5e1;padding:6px;width:90px;text-align:center;">답변 부서</th>
-                  <th style="border:1px solid #cbd5e1;padding:6px 8px;text-align:left;">답변 내용 및 조치 계획</th>
+                  <th style="border:1px solid #b45309;padding:6px;width:90px;text-align:center;">관련 의원</th>
+                  <th style="border:1px solid #b45309;padding:6px;width:88px;text-align:center;">답변 부서</th>
+                  <th style="border:1px solid #b45309;padding:6px 9px;text-align:left;">답변 내용 및 조치 계획</th>
                 </tr>
               </thead>
               <tbody>
                 ${orphanAnswers.map(({ ans }, i) => `
                   <tr style="background:${i % 2 === 1 ? '#fffbeb' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
-                    <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(ans?.councilor || '-')}</td>
-                    <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(ans?.department || '-')}</td>
-                    <td style="border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;color:#1e293b;"><strong>${escapeHtml(ans?.summary || ans?.actionPlan || '-')}</strong>${ans?.actionPlan ? `<br/><span style="color:#047857;font-weight:bold;">조치 계획:</span> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span>` : ''}</td>
+                    <td style="border:1px solid #cbd5e1;padding:6px;font-weight:bold;vertical-align:top;color:#132944;text-align:center;">${escapeHtml(ans?.councilor || '-')}</td>
+                    <td style="border:1px solid #cbd5e1;padding:6px;vertical-align:top;color:#0f766e;font-weight:bold;text-align:center;">${escapeHtml(ans?.department || '-')}</td>
+                    <td style="border:1px solid #cbd5e1;padding:6px 9px;vertical-align:top;color:#0f172a;"><strong>${escapeHtml(ans?.summary || ans?.actionPlan || '-')}</strong>${ans?.actionPlan ? `<div style="margin-top:3px;color:#047857;"><b>조치 계획:</b> <span style="color:#475569;">${escapeHtml(ans.actionPlan)}</span></div>` : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -4997,27 +6130,29 @@ ${state.departments.join(', ')}
           compareByDeptOrder(a?.department || '부서 미지정', b?.department || '부서 미지정')
         );
         body += `
-          <h2 style="font-size:13px;font-weight:bold;color:#132944;margin:18px 0 8px 0;padding:5px 10px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">의원 요구자료 목록</h2>
-          <table style="width:100%;border-collapse:collapse;font-size:10px;line-height:1.5;table-layout:fixed;word-break:break-word;">
+          <h2 style="font-size:12.5px;font-weight:bold;color:#132944;margin:20px 0 8px 0;padding:6px 12px;background:#eef2f7;border-left:4px solid #132944;page-break-after:avoid;break-after:avoid;">
+            의원 요구자료 목록 (총 ${sortedReqs.length}건)
+          </h2>
+          <table style="width:100%;border-collapse:collapse;font-size:9.5px;line-height:1.55;table-layout:fixed;word-break:break-word;">
             <thead style="display:table-header-group;">
-              <tr style="background:#1e3a5f;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
-                <th style="border:1px solid #cbd5e1;padding:7px 4px;width:52px;text-align:center;">검수</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:90px;text-align:center;">요구 의원</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:85px;text-align:center;">제출 부서</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 8px;width:140px;text-align:left;">요구 자료명</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 8px;text-align:left;">세부 내용 / 범위</th>
-                <th style="border:1px solid #cbd5e1;padding:7px 6px;width:95px;text-align:center;">제출 기한</th>
+              <tr style="background:#132944;color:#ffffff;page-break-inside:avoid;break-inside:avoid;">
+                <th style="border:1px solid #132944;padding:7px 4px;width:36px;text-align:center;">연번</th>
+                <th style="border:1px solid #132944;padding:7px 5px;width:88px;text-align:center;">제출 부서</th>
+                <th style="border:1px solid #132944;padding:7px 5px;width:88px;text-align:center;">요구 의원</th>
+                <th style="border:1px solid #132944;padding:7px 8px;width:150px;text-align:left;">요구 자료명</th>
+                <th style="border:1px solid #132944;padding:7px 8px;text-align:left;">세부 내용 / 범위</th>
+                <th style="border:1px solid #132944;padding:7px 5px;width:82px;text-align:center;">제출 기한</th>
               </tr>
             </thead>
             <tbody>
               ${sortedReqs.map((r, i) => `
                 <tr style="background:${i % 2 === 1 ? '#f8fafc' : '#ffffff'};page-break-inside:avoid;break-inside:avoid;">
-                  <td style="border:1px solid #cbd5e1;padding:7px 4px;vertical-align:top;text-align:center;color:${r?.verified ? '#047857' : '#94a3b8'};font-weight:bold;">${r?.verified ? '확인' : '미확인'}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 6px;font-weight:bold;vertical-align:top;color:#132944;">${escapeHtml(r?.councilor || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;color:#047857;font-weight:bold;">${escapeHtml(r?.department || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 8px;font-weight:bold;vertical-align:top;color:#1e293b;">${escapeHtml(r?.documentName || '')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 8px;vertical-align:top;color:#475569;">${escapeHtml(r?.detailScope || '-')}</td>
-                  <td style="border:1px solid #cbd5e1;padding:7px 6px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(r?.deadline || '-')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 4px;vertical-align:top;text-align:center;color:#64748b;font-weight:bold;">${i + 1}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 5px;vertical-align:top;text-align:center;color:#0f766e;font-weight:bold;">${escapeHtml(r?.department || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 5px;font-weight:bold;vertical-align:top;text-align:center;color:#132944;">${escapeHtml(r?.councilor || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:bold;vertical-align:top;color:#0f172a;">${escapeHtml(r?.documentName || '')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;color:#334155;">${escapeHtml(r?.detailScope || '-')}</td>
+                  <td style="border:1px solid #cbd5e1;padding:6px 5px;vertical-align:top;text-align:center;color:#475569;">${escapeHtml(r?.deadline || '-')}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -5057,7 +6192,7 @@ ${state.departments.join(', ')}
   <meta charset="UTF-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 10mm 11mm; }
     * { box-sizing: border-box; }
     body {
       margin: 0; padding: 0; background: #ffffff; color: #0f172a;
@@ -5263,18 +6398,6 @@ ${state.departments.join(', ')}
       showToast('임시저장 초안을 삭제했습니다.', 'info');
     }
 
-    function handlePresetChange(val) {
-      state.preset = ['auto', 'work_report', 'audit', 'budget', 'general'].includes(val) ? val : 'auto';
-      const labels = {
-        auto: '자동 감지',
-        work_report: '업무보고',
-        audit: '행정사무감사',
-        budget: '예산결산심사',
-        general: '일반안건'
-      };
-      showToast(`회의 성격 프리셋: ${labels[state.preset]}`, 'info');
-    }
-
     function toggleTranscriptBookmark(idx) {
       if (!Array.isArray(state.bookmarks)) state.bookmarks = [];
       const pos = state.bookmarks.indexOf(idx);
@@ -5312,49 +6435,68 @@ ${state.departments.join(', ')}
         showToast('찾을 이름과 바꿀 이름을 다르게 입력해 주세요.', 'error');
         return;
       }
-      pushUndoSnapshot(`일괄 치환 (${fromVal} → ${toVal})`);
+
+      const scopeLabelMap = {
+        all: '전체',
+        transcript: '전체 회의록',
+        qa: '질의 및 답변 (Q&A)',
+        requests: '요구자료 목록'
+      };
+      const scopeLabel = scopeLabelMap[scope] || '전체';
+
+      pushUndoSnapshot(`일괄 변경 [${scopeLabel}] (${fromVal} → ${toVal})`);
       let count = 0;
       const swap = (v) => {
-        if (String(v || '').trim() === fromVal) { count++; return toVal; }
+        if (String(v || '').trim() === fromVal) {
+          count++;
+          return toVal;
+        }
         return v;
       };
-      if (Array.isArray(state.data.transcript)) {
+
+      if ((scope === 'all' || scope === 'transcript') && Array.isArray(state.data.transcript)) {
         state.data.transcript.forEach(t => {
           if (!t) return;
-          if (scope !== 'department') t.speaker = swap(t.speaker);
-          if (scope !== 'speaker') t.department = swap(t.department);
+          t.speaker = swap(t.speaker);
+          t.department = swap(t.department);
         });
       }
-      if (Array.isArray(state.data.inquiries)) {
-        state.data.inquiries.forEach(i => {
-          if (!i) return;
-          if (scope !== 'department') i.councilor = swap(i.councilor);
-          if (scope !== 'speaker') i.targetDepartment = swap(i.targetDepartment);
-        });
+
+      if (scope === 'all' || scope === 'qa') {
+        if (Array.isArray(state.data.inquiries)) {
+          state.data.inquiries.forEach(i => {
+            if (!i) return;
+            i.councilor = swap(i.councilor);
+            i.targetDepartment = swap(i.targetDepartment);
+          });
+        }
+        if (Array.isArray(state.data.answers)) {
+          state.data.answers.forEach(a => {
+            if (!a) return;
+            a.councilor = swap(a.councilor);
+            a.department = swap(a.department);
+          });
+        }
       }
-      if (Array.isArray(state.data.answers)) {
-        state.data.answers.forEach(a => {
-          if (!a) return;
-          if (scope !== 'department') a.councilor = swap(a.councilor);
-          if (scope !== 'speaker') a.department = swap(a.department);
-        });
-      }
-      if (Array.isArray(state.data.materialRequests)) {
+
+      if ((scope === 'all' || scope === 'requests') && Array.isArray(state.data.materialRequests)) {
         state.data.materialRequests.forEach(r => {
           if (!r) return;
-          if (scope !== 'department') r.councilor = swap(r.councilor);
-          if (scope !== 'speaker') r.department = swap(r.department);
+          r.councilor = swap(r.councilor);
+          r.department = swap(r.department);
         });
       }
+
       closeReplaceModal();
       setDirtyState(true);
       scheduleDraftSave();
       populateFilterSelect(false);
       renderActiveTab();
-      showToast(`일괄 치환 완료: ${count}건 반영됨`, 'success');
+      showToast(`[${scopeLabel}] 일괄 변경 완료: ${count}건 반영됨`, 'success');
     }
 
     let timestampAudioObjectUrl = '';
+    let mergedArchiveAudios = []; // [{ id, title, blob, filename, offsetSec, durationSec }]
 
     function revokeTimestampAudioUrl() {
       if (timestampAudioObjectUrl) {
@@ -5363,19 +6505,198 @@ ${state.departments.join(', ')}
       }
     }
 
-    async function seekAudioToTimestamp(tsStr) {
+    let loopPointA = null;
+    let loopPointB = null;
+    let isAudioLoopEnabled = false;
+    let audioTimeUpdateBound = false;
+
+    function formatSecToMMSS(sec) {
+      if (sec == null || Number.isNaN(sec)) return '-';
+      const total = Math.max(0, Math.floor(sec));
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    function updateLoopUI() {
+      const aEl = document.getElementById('loopPointAText');
+      const bEl = document.getElementById('loopPointBText');
+      const toggleBtn = document.getElementById('loopToggleBtn');
+      if (aEl) aEl.textContent = formatSecToMMSS(loopPointA);
+      if (bEl) bEl.textContent = formatSecToMMSS(loopPointB);
+      if (toggleBtn) {
+        toggleBtn.textContent = isAudioLoopEnabled ? '반복 켜짐' : '반복 꺼짐';
+        toggleBtn.className = isAudioLoopEnabled
+          ? 'px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition'
+          : 'px-2 py-0.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition';
+      }
+    }
+
+    function bindAudioLoopListener(player) {
+      if (!player || audioTimeUpdateBound) return;
+      audioTimeUpdateBound = true;
+      player.addEventListener('timeupdate', () => {
+        if (!isAudioLoopEnabled || loopPointA == null || loopPointB == null) return;
+        if (loopPointB > loopPointA && player.currentTime >= loopPointB) {
+          player.currentTime = loopPointA;
+          player.play().catch(() => {});
+        }
+      });
+    }
+
+    function setAudioPlaybackRate(rate) {
+      const player = document.getElementById('timestampAudioPlayer');
+      const speedSel = document.getElementById('audioSpeedSelect');
+      const numRate = Math.max(0.5, Math.min(2.5, Number(rate) || 1));
+      if (player) player.playbackRate = numRate;
+      if (speedSel) speedSel.value = String(numRate);
+    }
+
+    function stepAudioPlaybackRate(delta) {
+      const rates = [0.75, 1, 1.25, 1.5, 1.75, 2];
+      const player = document.getElementById('timestampAudioPlayer');
+      const current = player ? player.playbackRate : 1;
+      let idx = rates.findIndex(r => Math.abs(r - current) < 0.01);
+      if (idx === -1) idx = 1;
+      const nextIdx = Math.max(0, Math.min(rates.length - 1, idx + delta));
+      setAudioPlaybackRate(rates[nextIdx]);
+      showToast(`재생 배속: ${rates[nextIdx]}x`, 'info');
+    }
+
+    function setLoopPointA() {
+      const player = document.getElementById('timestampAudioPlayer');
+      if (!player || !player.src) return;
+      loopPointA = player.currentTime;
+      if (loopPointB != null && loopPointB <= loopPointA) loopPointB = null;
+      updateLoopUI();
+      showToast(`구간 반복 시작(A): ${formatSecToMMSS(loopPointA)}`, 'info');
+    }
+
+    function setLoopPointB() {
+      const player = document.getElementById('timestampAudioPlayer');
+      if (!player || !player.src) return;
+      if (loopPointA == null) {
+        showToast('먼저 시작(A) 지점을 지정해 주세요.', 'error');
+        return;
+      }
+      if (player.currentTime <= loopPointA + 0.5) {
+        showToast('끝(B) 지점은 시작(A)보다 뒤여야 합니다.', 'error');
+        return;
+      }
+      loopPointB = player.currentTime;
+      isAudioLoopEnabled = true;
+      updateLoopUI();
+      showToast(`구간 반복 활성화: ${formatSecToMMSS(loopPointA)} ~ ${formatSecToMMSS(loopPointB)}`, 'success');
+    }
+
+    function toggleAudioLoop() {
+      if (loopPointA == null || loopPointB == null) {
+        showToast('시작(A)과 끝(B) 지점을 모두 설정해 주세요.', 'info');
+        return;
+      }
+      isAudioLoopEnabled = !isAudioLoopEnabled;
+      updateLoopUI();
+      showToast(isAudioLoopEnabled ? '구간 반복을 켰습니다.' : '구간 반복을 껐습니다.', 'info');
+    }
+
+    function clearAudioLoop() {
+      loopPointA = null;
+      loopPointB = null;
+      isAudioLoopEnabled = false;
+      updateLoopUI();
+    }
+
+    function updateMergedAudioSelectUI() {
+      const sel = document.getElementById('mergedAudioSelect');
+      if (!sel) return;
+      if (!Array.isArray(mergedArchiveAudios) || mergedArchiveAudios.length <= 1) {
+        sel.classList.add('hidden');
+        sel.innerHTML = '';
+        return;
+      }
+      const prevIdx = sel.value || '0';
+      sel.innerHTML = mergedArchiveAudios.map((a, idx) =>
+        `<option value="${idx}">${idx + 1}. ${escapeHtml(a.title || a.filename || '오디오')}</option>`
+      ).join('');
+      sel.value = mergedArchiveAudios[Number(prevIdx)] ? prevIdx : '0';
+      sel.classList.remove('hidden');
+    }
+
+    function switchMergedAudioTrack(indexStr, seekSec = null) {
+      const idx = Number(indexStr);
+      const track = mergedArchiveAudios[idx];
+      const player = document.getElementById('timestampAudioPlayer');
+      const label = document.getElementById('timestampAudioLabel');
+      if (!track || !player) return;
+
+      revokeTimestampAudioUrl();
+      timestampAudioObjectUrl = URL.createObjectURL(track.blob);
+      player.src = timestampAudioObjectUrl;
+      if (label) label.textContent = `[${idx + 1}번 오디오]`;
+      setAudioPlaybackRate(document.getElementById('audioSpeedSelect')?.value || 1);
+
+      const jump = () => {
+        if (!track.durationSec && Number.isFinite(player.duration)) {
+          track.durationSec = player.duration;
+        }
+        if (seekSec != null) {
+          try { player.currentTime = seekSec; } catch (_) {}
+        }
+        player.play().catch(() => {});
+      };
+      if (player.readyState >= 1) jump();
+      else player.addEventListener('loadedmetadata', jump, { once: true });
+    }
+
+    async function seekAudioToTimestamp(tsStr, audioId = '', deptName = '') {
       const m = String(tsStr || '').match(/(\d+):(\d{1,2})/);
       if (!m) return;
       const sec = Number(m[1]) * 60 + Number(m[2]);
       const bar = document.getElementById('timestampAudioBar');
       const player = document.getElementById('timestampAudioPlayer');
       const label = document.getElementById('timestampAudioLabel');
+      const sel = document.getElementById('mergedAudioSelect');
       if (!bar || !player) return;
 
-      if (!player.src && lastRecordedBlob) {
-        revokeTimestampAudioUrl();
-        timestampAudioObjectUrl = URL.createObjectURL(lastRecordedBlob);
-        player.src = timestampAudioObjectUrl;
+      bindAudioLoopListener(player);
+      updateMergedAudioSelectUI();
+
+      // 1) 발언에 연결된 _audioId로 병합 오디오 트랙 검색
+      if (Array.isArray(mergedArchiveAudios) && mergedArchiveAudios.length > 0) {
+        let targetIdx = audioId ? mergedArchiveAudios.findIndex(a => a.id === audioId) : -1;
+
+        // 2) _audioId 매칭 실패 시 부서명(deptName) 기준으로 트랙 자동 매칭
+        const cleanDept = String(deptName || '').trim();
+        if (targetIdx === -1 && cleanDept && cleanDept !== '부서 미지정') {
+          targetIdx = mergedArchiveAudios.findIndex(a =>
+            Array.isArray(a.departments) && a.departments.some(d => String(d || '').trim() === cleanDept)
+          );
+          if (targetIdx === -1) {
+            targetIdx = mergedArchiveAudios.findIndex(a =>
+              String(a.title || '').includes(cleanDept) || String(a.filename || '').includes(cleanDept)
+            );
+          }
+        }
+
+        if (targetIdx !== -1) {
+          if (sel) sel.value = String(targetIdx);
+          bar.classList.remove('hidden');
+          switchMergedAudioTrack(String(targetIdx), sec);
+          if (label) label.textContent = `[${mergedArchiveAudios[targetIdx].title} · ${tsStr}]`;
+          return;
+        }
+      }
+
+      if (!player.src) {
+        if (mergedArchiveAudios.length > 0) {
+          const trackIdx = sel && !sel.classList.contains('hidden') ? Number(sel.value || 0) : 0;
+          bar.classList.remove('hidden');
+          switchMergedAudioTrack(String(trackIdx), sec);
+          if (label) label.textContent = `[${tsStr}] 구간 재생`;
+          return;
+        } else if (lastRecordedBlob) {
+          revokeTimestampAudioUrl();
+          timestampAudioObjectUrl = URL.createObjectURL(lastRecordedBlob);
+          player.src = timestampAudioObjectUrl;
+        }
       }
       if (!player.src) {
         showToast('연결된 녹음 오디오가 없습니다. 아카이브에서 오디오 포함 항목을 불러와 주세요.', 'info');
@@ -5383,6 +6704,7 @@ ${state.departments.join(', ')}
       }
       bar.classList.remove('hidden');
       if (label) label.textContent = `[${tsStr}] 구간 재생`;
+      setAudioPlaybackRate(document.getElementById('audioSpeedSelect')?.value || 1);
       const jump = () => {
         try { player.currentTime = sec; player.play().catch(() => {}); } catch (_) {}
       };
@@ -5393,6 +6715,7 @@ ${state.departments.join(', ')}
     function closeTimestampAudioBar() {
       const bar = document.getElementById('timestampAudioBar');
       const player = document.getElementById('timestampAudioPlayer');
+      clearAudioLoop();
       if (player) {
         player.pause();
         player.removeAttribute('src');
@@ -5401,6 +6724,41 @@ ${state.departments.join(', ')}
       revokeTimestampAudioUrl();
       if (bar) bar.classList.add('hidden');
     }
+
+    document.addEventListener('keydown', (e) => {
+      const bar = document.getElementById('timestampAudioBar');
+      const player = document.getElementById('timestampAudioPlayer');
+      if (!bar || bar.classList.contains('hidden') || !player || !player.src) return;
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (player.paused) player.play().catch(() => {});
+        else player.pause();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        player.currentTime = Math.max(0, player.currentTime - 5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        player.currentTime = Math.min(player.duration || Infinity, player.currentTime + 5);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        stepAudioPlaybackRate(-1);
+      } else if (e.key === ']') {
+        e.preventDefault();
+        stepAudioPlaybackRate(1);
+      } else if (e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setLoopPointA();
+      } else if (e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setLoopPointB();
+      } else if (e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        toggleAudioLoop();
+      }
+    });
 
     function mergeSimilarMaterialRequests() {
       const list = state.data?.materialRequests;
@@ -5483,6 +6841,16 @@ ${state.departments.join(', ')}
       return new Blob([wavBuffer], { type: 'audio/wav' });
     }
 
+    function escapeJsArg(str) {
+      return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '\\x3c')
+        .replace(/>/g, '\\x3e')
+        .replace(/\r|\n/g, ' ');
+    }
+
     function escapeHtml(str) {
       return String(str)
         .replace(/&/g, '&amp;')
@@ -5503,6 +6871,9 @@ ${state.departments.join(', ')}
     }
 
     function showToast(msg, type = 'info') {
+      if (type === 'error' && typeof logError === 'function') {
+        logError('알림/작업 오류', msg, 'ERROR');
+      }
       const container = document.getElementById('toastContainer');
       const colors = {
         success: 'bg-emerald-600 text-white',
