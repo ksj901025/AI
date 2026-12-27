@@ -3077,10 +3077,16 @@
           if (ok) {
             succeeded++;
             const measuredDur = await measureAudioDuration(file);
+            const trackDepts = new Set();
+            (state.data?.transcript || []).forEach(t => {
+              if (t?._audioId === trackId && t?.department) {
+                trackDepts.add(String(t.department).trim());
+              }
+            });
             mergedArchiveAudios.push({
               id: trackId,
               title: file.name.replace(/\.[^/.]+$/, ''),
-              departments: [],
+              departments: Array.from(trackDepts).filter(Boolean),
               blob: file,
               filename: file.name,
               offsetSec: 0,
@@ -3180,8 +3186,9 @@
           parsed = await runAnalysis(targetBlob, mimeType, targetBlob.name || effectiveName);
         }
 
-        if (audioTrackId && Array.isArray(parsed.transcript)) {
-          parsed.transcript = parsed.transcript.map(t => (t && !t._audioId ? { ...t, _audioId: audioTrackId } : t));
+        if (Array.isArray(parsed.transcript)) {
+          const resolvedTrackId = audioTrackId || `single_${Date.now()}`;
+          parsed.transcript = parsed.transcript.map(t => (t ? { ...t, _audioId: t._audioId || resolvedTrackId } : t));
         }
 
         if (append && state.data) {
@@ -5346,7 +5353,38 @@ ${state.departments.join(', ')}
         let audioFilename = '';
         let audioSaveFailed = false;
         let audioQuotaError = false;
-        if (lastRecordedBlob) {
+        const savedAudioTracks = [];
+
+        const tracksToSave = Array.isArray(mergedArchiveAudios) && mergedArchiveAudios.length > 0
+          ? mergedArchiveAudios
+          : [];
+
+        if (tracksToSave.length > 0) {
+          for (let i = 0; i < tracksToSave.length; i++) {
+            const tr = tracksToSave[i];
+            if (!tr?.blob) continue;
+            const trackId = String(tr.id || `track_${i}`);
+            const fname = tr.filename || `${tr.title || `녹음_${i + 1}`}.${getExtensionFromMime(tr.blob.type)}`;
+            const storageKey = `${id}__track__${trackId}`;
+            const res = await saveArchiveAudio(storageKey, tr.blob, fname);
+            if (res?.ok) {
+              hasAudio = true;
+              if (!audioFilename) audioFilename = fname;
+              savedAudioTracks.push({
+                trackId,
+                storageKey,
+                title: tr.title || fname.replace(/\.[^/.]+$/, ''),
+                filename: fname,
+                departments: Array.isArray(tr.departments) ? [...tr.departments] : [],
+                durationSec: Number(tr.durationSec) || 0,
+                offsetSec: Number(tr.offsetSec) || 0
+              });
+            } else {
+              audioSaveFailed = true;
+              if (res?.error?.name === 'QuotaExceededError') audioQuotaError = true;
+            }
+          }
+        } else if (lastRecordedBlob) {
           audioFilename = lastRecordedFilename || `순천시의회_녹음_${now.toISOString().slice(0, 10)}.${getExtensionFromMime(lastRecordedBlob.type)}`;
           const audioRes = await saveArchiveAudio(id, lastRecordedBlob, audioFilename);
           hasAudio = Boolean(audioRes?.ok);
@@ -5355,13 +5393,15 @@ ${state.departments.join(', ')}
             audioQuotaError = audioRes?.error?.name === 'QuotaExceededError';
           }
         }
+
         const entry = {
           id,
           title: customTitle || defaultTitle,
           savedAt: now.toISOString(),
           data: JSON.parse(JSON.stringify(state.data)),
           hasAudio,
-          audioFilename
+          audioFilename,
+          audioTracks: savedAudioTracks
         };
         const saveRes = await saveArchiveEntryDB(entry);
         if (!saveRes?.ok) {
@@ -5480,9 +5520,47 @@ ${state.departments.join(', ')}
         const dt = new Date(item.savedAt).toLocaleString('ko-KR');
         const qaCnt = item.data?.inquiries?.length || 0;
         const reqCnt = item.data?.materialRequests?.length || 0;
-        const audioBadge = item.hasAudio
-          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">오디오 포함</span>`
-          : '';
+        const trackList = Array.isArray(item.audioTracks) ? item.audioTracks : [];
+        const hasMultiTracks = trackList.length > 1;
+        const audioBadge = hasMultiTracks
+          ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">오디오 ${trackList.length}트랙</span>`
+          : (item.hasAudio
+              ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">오디오 포함</span>`
+              : '');
+
+        const multiTrackSection = hasMultiTracks ? `
+          <div class="mt-2 pt-2 border-t border-slate-200/80 space-y-1.5">
+            <p class="text-[10px] font-bold text-indigo-800">저장된 녹음 트랙 (${trackList.length}개)</p>
+            ${trackList.map((tr, tIdx) => {
+              const storageKey = tr.storageKey || `${item.id}__track__${tr.trackId}`;
+              const safeKey = escapeHtml(storageKey);
+              const safeTitle = escapeHtml(tr.title || tr.filename || `트랙 ${tIdx + 1}`);
+              const safeFname = escapeHtml(tr.filename || `${tr.title || `트랙_${tIdx + 1}`}.m4a`);
+              const durLabel = tr.durationSec > 0
+                ? `<span class="text-[10px] font-mono text-slate-400 shrink-0">${formatSecToMMSS(tr.durationSec)}</span>`
+                : '';
+              return `
+                <div class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-extrabold shrink-0">${tIdx + 1}</span>
+                      <span class="text-[11px] font-semibold text-slate-700 truncate" title="${safeFname}">${safeTitle}</span>
+                      ${durLabel}
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" data-key="${safeKey}" onclick="playArchiveTrackAudio(this.dataset.key)"
+                        class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[10px] font-semibold text-indigo-700">재생</button>
+                      <button type="button" data-key="${safeKey}" data-fname="${safeFname}" onclick="downloadArchiveTrackAudio(this.dataset.key, this.dataset.fname)"
+                        class="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-semibold text-emerald-700">저장</button>
+                    </div>
+                  </div>
+                  <div id="archiveTrackPlayerWrap-${safeKey}" class="hidden"></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '';
+
         return `
           <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
             <div class="flex flex-col gap-2.5">
@@ -5500,7 +5578,7 @@ ${state.departments.join(', ')}
                 </div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
-                ${item.hasAudio ? `
+                ${!hasMultiTracks && item.hasAudio ? `
                   <button data-id="${escapeHtml(item.id)}" onclick="playArchiveAudio(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-semibold text-indigo-700">오디오 듣기</button>
                   <button data-id="${escapeHtml(item.id)}" onclick="downloadArchiveAudio(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-semibold text-emerald-700">오디오 저장</button>
                 ` : ''}
@@ -5511,6 +5589,7 @@ ${state.departments.join(', ')}
                 <button data-id="${escapeHtml(item.id)}" onclick="deleteArchiveItem(this.dataset.id)" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-600">삭제</button>
               </div>
             </div>
+            ${multiTrackSection}
             <div id="archiveAudioPlayerWrap-${escapeHtml(item.id)}" class="hidden pt-1"></div>
           </div>
         `;
@@ -5559,6 +5638,48 @@ ${state.departments.join(', ')}
       showToast(`오디오 파일(${dlName})이 저장되었습니다.`, 'success');
     }
 
+    async function playArchiveTrackAudio(storageKey) {
+      const wrap = document.getElementById(`archiveTrackPlayerWrap-${storageKey}`);
+      if (!wrap) return;
+      if (!wrap.classList.contains('hidden')) {
+        wrap.innerHTML = '';
+        wrap.classList.add('hidden');
+        if (archiveAudioUrls[storageKey]) {
+          try { URL.revokeObjectURL(archiveAudioUrls[storageKey]); } catch (e) {}
+          delete archiveAudioUrls[storageKey];
+        }
+        return;
+      }
+      const record = await getArchiveAudio(storageKey);
+      if (!record || !record.blob) {
+        showToast('저장된 트랙 오디오 파일을 찾을 수 없습니다.', 'error');
+        return;
+      }
+      if (archiveAudioUrls[storageKey]) {
+        try { URL.revokeObjectURL(archiveAudioUrls[storageKey]); } catch (e) {}
+      }
+      const url = URL.createObjectURL(record.blob);
+      archiveAudioUrls[storageKey] = url;
+      wrap.innerHTML = `<audio controls autoplay class="w-full h-8 rounded-lg" src="${url}"></audio>`;
+      wrap.classList.remove('hidden');
+    }
+
+    async function downloadArchiveTrackAudio(storageKey, fallbackFilename = '') {
+      const record = await getArchiveAudio(storageKey);
+      if (!record || !record.blob) {
+        showToast('저장된 트랙 오디오 파일을 찾을 수 없습니다.', 'error');
+        return;
+      }
+      const ext = getExtensionFromMime(record.blob.type);
+      const rawName = record.filename || fallbackFilename || `순천시의회_트랙.${ext}`;
+      const base = rawName.replace(/\.[^/.]+$/, '');
+      const matchExt = rawName.match(/\.([a-zA-Z0-9]+)$/);
+      const finalExt = matchExt ? matchExt[1].toLowerCase() : ext;
+      const dlName = `${base}.${finalExt}`;
+      triggerBlobDownload(record.blob, dlName);
+      showToast(`트랙 오디오(${dlName})가 저장되었습니다.`, 'success');
+    }
+
     function renameArchiveItem(id) {
       const displayEl = document.getElementById(`archiveTitleDisplay-${id}`);
       const rowEl = document.getElementById(`archiveRenameRow-${id}`);
@@ -5602,15 +5723,33 @@ ${state.departments.join(', ')}
       failedChunks = [];
       updateFailedChunksBanner();
       state.data = JSON.parse(JSON.stringify(target.data));
-      if (Array.isArray(state.data.transcript)) {
-        state.data.transcript.forEach(t => {
-          if (t && !t._audioId && target.hasAudio) t._audioId = id;
-        });
-      }
       clearUndoHistory();
       setDirtyState(false);
       mergedArchiveAudios = [];
-      if (target.hasAudio) {
+
+      const trackMetaList = Array.isArray(target.audioTracks) ? target.audioTracks : [];
+      if (trackMetaList.length > 0) {
+        for (const meta of trackMetaList) {
+          const key = meta.storageKey || `${id}__track__${meta.trackId}`;
+          const record = await getArchiveAudio(key);
+          if (!record?.blob) continue;
+          const fname = record.filename || meta.filename || '순천시의회_녹음.m4a';
+          const measuredDur = Number(meta.durationSec) || await measureAudioDuration(record.blob);
+          mergedArchiveAudios.push({
+            id: String(meta.trackId),
+            title: meta.title || fname.replace(/\.[^/.]+$/, ''),
+            departments: Array.isArray(meta.departments) ? [...meta.departments] : [],
+            blob: record.blob,
+            filename: fname,
+            offsetSec: Number(meta.offsetSec) || 0,
+            durationSec: measuredDur
+          });
+        }
+        recalculateMergedAudioOffsets();
+        if (mergedArchiveAudios[0]?.blob) {
+          setLastRecordedAudio(mergedArchiveAudios[0].blob, mergedArchiveAudios[0].filename);
+        }
+      } else if (target.hasAudio) {
         const record = await getArchiveAudio(id);
         if (record && record.blob) {
           const fname = record.filename || target.audioFilename || '순천시의회_녹음.m4a';
@@ -5620,6 +5759,7 @@ ${state.departments.join(', ')}
           (target.data?.inquiries || []).forEach(i => { if (i?.targetDepartment) trackDepts.add(String(i.targetDepartment).trim()); });
           (target.data?.answers || []).forEach(a => { if (a?.department) trackDepts.add(String(a.department).trim()); });
           (target.data?.materialRequests || []).forEach(r => { if (r?.department) trackDepts.add(String(r.department).trim()); });
+          const measuredDur = await measureAudioDuration(record.blob);
           mergedArchiveAudios.push({
             id,
             title: target.title,
@@ -5627,10 +5767,18 @@ ${state.departments.join(', ')}
             blob: record.blob,
             filename: fname,
             offsetSec: 0,
-            durationSec: 0
+            durationSec: measuredDur
           });
         }
       }
+
+      if (Array.isArray(state.data.transcript) && mergedArchiveAudios.length === 1) {
+        const onlyId = mergedArchiveAudios[0].id;
+        state.data.transcript.forEach(t => {
+          if (t && !t._audioId) t._audioId = onlyId;
+        });
+      }
+
       updateMergedAudioSelectUI();
       populateFilterSelect(false);
       updateStats();
@@ -5746,9 +5894,16 @@ ${state.departments.join(', ')}
     }
 
     async function deleteArchiveItem(id) {
+      const target = state.archives.find(a => a.id === id);
       if (archiveAudioUrls[id]) {
         try { URL.revokeObjectURL(archiveAudioUrls[id]); } catch (e) {}
         delete archiveAudioUrls[id];
+      }
+      if (Array.isArray(target?.audioTracks)) {
+        for (const meta of target.audioTracks) {
+          const key = meta.storageKey || `${id}__track__${meta.trackId}`;
+          await deleteArchiveAudio(key);
+        }
       }
       state.archives = state.archives.filter(a => a.id !== id);
       await deleteArchiveEntryDB(id);
@@ -6909,7 +7064,10 @@ ${state.departments.join(', ')}
 
       // 1) 발언에 연결된 _audioId로 병합 오디오 트랙 검색
       if (Array.isArray(mergedArchiveAudios) && mergedArchiveAudios.length > 0) {
-        let targetIdx = audioId ? mergedArchiveAudios.findIndex(a => a.id === audioId) : -1;
+        const cleanAudioId = String(audioId || '').trim();
+        let targetIdx = cleanAudioId
+          ? mergedArchiveAudios.findIndex(a => String(a.id || '') === cleanAudioId)
+          : -1;
 
         // 2) _audioId 매칭 실패 시 부서명(deptName) 기준으로 트랙 자동 매칭
         const cleanDept = String(deptName || '').trim();
@@ -6929,6 +7087,15 @@ ${state.departments.join(', ')}
           bar.classList.remove('hidden');
           switchMergedAudioTrack(String(targetIdx), sec);
           if (label) label.textContent = `[${mergedArchiveAudios[targetIdx].title} · ${tsStr}]`;
+          return;
+        }
+
+        // 다중 트랙이 등록된 상태에서 매칭 실패 시 0번(A)으로 조용히 덮어쓰지 않고 안내
+        if (mergedArchiveAudios.length > 1 && !cleanAudioId) {
+          bar.classList.remove('hidden');
+          const fallbackIdx = sel && !sel.classList.contains('hidden') ? Number(sel.value || 0) : 0;
+          switchMergedAudioTrack(String(fallbackIdx), sec);
+          showToast('발언에 연결된 트랙 ID가 없어 현재 선택된 트랙으로 재생합니다. 드롭다운에서 트랙을 확인해 주세요.', 'info');
           return;
         }
       }
